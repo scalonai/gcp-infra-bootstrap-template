@@ -1,0 +1,7 @@
+apiVersion: v2
+name: alerts
+description: >-
+  Platform alert rules (VMRule, wave 2) on top of the k8s stack defaults (which include Watchdog, the
+  heartbeat routed to the dead man's switch).
+type: application
+version: 0.1.0

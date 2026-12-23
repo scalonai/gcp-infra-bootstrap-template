@@ -1,0 +1,35 @@
+{{- if .Values.components.networkPolicies.enabled -}}
+{{- /*
+Wave 2: default-deny NetworkPolicies for every managed namespace except the GKE system ones (§6.5).
+Dataplane V2 enforces them. Namespaces in the mesh also allow HBONE (15008) and the ztunnel health-probe
+SNAT address. Platform namespaces, outside the mesh, allow the platform scraper on their metrics ports and
+name their other plaintext callers: OTLP senders, the tenant scraper's writes, the gateway for UIs.
+*/ -}}
+{{- $namespaces := list -}}
+{{- range (include "platform.managedNamespaces" . | fromJsonArray) -}}
+{{- $namespaces = append $namespaces (dict "name" . "ambient" (eq (include "platform.inMesh" (list $ .)) "true")) -}}
+{{- end -}}
+{{- $uiBackends := list -}}
+{{- range (include "platform.uiHosts" . | fromJsonArray) -}}
+{{- if .enabled -}}{{- $uiBackends = append $uiBackends (dict "namespace" .namespace "port" .podPort) -}}{{- end -}}
+{{- end -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "network-policies"
+  "namespace" .Values.argocd.namespace
+  "wave" 2
+  "path" "gitops/components/istio/network-policies"
+  "values" (dict
+    "namespaces" $namespaces
+    "nodeCidrs" .Values.network.nodeCidrs
+    "controlPlaneCidr" .Values.network.controlPlaneCidr
+    "metricsPorts" .Values.network.metricsPorts
+    "otlp" (dict
+      "namespace" (ternary "otel" "" .Values.components.otelCollector.enabled)
+      "ports" .Values.network.otlpPorts)
+    "tenantMetrics" (dict
+      "namespace" (ternary "monitoring" "" .Values.components.metrics.enabled)
+      "from" .Values.tenantScraper.namespace
+      "ports" (list .Values.tenantScraper.writePort))
+    "uiBackends" $uiBackends)
+)) }}
+{{- end }}

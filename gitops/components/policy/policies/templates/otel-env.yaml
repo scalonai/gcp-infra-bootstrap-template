@@ -1,0 +1,72 @@
+{{- if .Values.otelEnv.enabled }}
+{{- /*
+Tracing source "sdk" (§6.6): OpenTelemetry SDKs in application pods find the collector and the sampling
+ratio through the standard OTEL_* variables. Variables a container already sets are left alone.
+Pods only (no autogen): mutating Deployments would make Argo CD report drift.
+*/ -}}
+{{- $env := list
+  (dict "name" "OTEL_EXPORTER_OTLP_ENDPOINT" "value" .Values.otelEnv.endpoint)
+  (dict "name" "OTEL_EXPORTER_OTLP_PROTOCOL" "value" "http/protobuf")
+  (dict "name" "OTEL_PROPAGATORS" "value" "tracecontext,baggage")
+  (dict "name" "OTEL_TRACES_SAMPLER" "value" .Values.otelEnv.sampler)
+  (dict "name" "OTEL_TRACES_SAMPLER_ARG" "value" (toString .Values.otelEnv.samplerArg))
+-}}
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: otel-inject-env
+  labels:
+    {{- include "policies.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: OpenTelemetry SDK defaults
+    policies.kyverno.io/description: >-
+      Adds OTEL_* environment variables (collector endpoint, sampler) to application pods.
+      Opt a pod out with the annotation platform.gke.io/otel-inject=false.
+spec:
+  failurePolicy: Ignore # never block a pod because of telemetry defaults
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        platform.gke.io/tier: apps
+  variables:
+    - name: otelEnv
+      expression: >-
+        {{ toJson $env }}
+    - name: missing
+      # Per container: the variables it does not set yet. CEL map values must share one type, so the
+      # name (a string) and the variables (a list) are both declared dyn.
+      expression: >-
+        object.spec.containers.map(c, {'name': dyn(c.name), 'env': dyn(variables.otelEnv.filter(e,
+          !has(c.env) || !c.env.exists(x, x.name == e.name)))})
+  matchConditions:
+    # Belt and braces with autogen disabled: only ever mutate Pods.
+    - name: pods-only
+      expression: request.kind.kind == 'Pod'
+    - name: not-opted-out
+      expression: >-
+        !('platform.gke.io/otel-inject' in (has(object.metadata.annotations) ? object.metadata.annotations : {})) ||
+        object.metadata.annotations['platform.gke.io/otel-inject'] != 'false'
+  mutations:
+    # Apply configurations merge lists by key (containers by name, env by name), so this only adds
+    # the missing variables.
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: variables.missing.filter(m, size(m.env) > 0).map(m,
+                Object.spec.containers{
+                  name: m.name,
+                  env: m.env.map(e, Object.spec.containers.env{name: e.name, value: e.value})
+                })
+            }
+          }
+{{- end }}

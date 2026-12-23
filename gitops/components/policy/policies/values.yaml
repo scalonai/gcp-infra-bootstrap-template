@@ -1,0 +1,23 @@
+# Rendered by gitops/platform/templates/kyverno.yaml; these defaults exist for local rendering only.
+
+# The only identity allowed to change PeerAuthentications and mesh namespace labels.
+argocdController: system:serviceaccount:argocd:argocd-application-controller
+
+mesh:
+  defaultMtls: STRICT
+  meshPermissive: []
+
+systemNamespaces:
+  names: [kube-system, kube-public, kube-node-lease]
+  prefixes: [gke-, gmp-]
+
+general:
+  mode: audit                  # audit | enforce
+  # Image prefixes every container in a managed namespace must use (empty list: rule not rendered).
+  allowedImagePrefixes: []
+
+otelEnv:
+  enabled: true
+  endpoint: http://otel-collector.otel.svc.cluster.local:4318
+  sampler: parentbased_traceidratio
+  samplerArg: "0.1"

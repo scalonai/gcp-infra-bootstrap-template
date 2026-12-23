@@ -1,0 +1,236 @@
+# Defaults for the platform app-of-apps. Per-environment toggles go in values-<env>.yaml (§7.2).
+
+# -----------------------------------------------------------------------------------------------
+# Injected by the root ApplicationSet from the Argo CD cluster-secret annotations (layer 3, §6.3).
+# Leave empty here; values-<env>.yaml must not set them either.
+# -----------------------------------------------------------------------------------------------
+cluster:
+  name: ""
+gcp:
+  projectId: ""
+  region: ""
+registry:
+  # <region>-docker.pkg.dev/<project>. Image registries of every component are rewritten to the Artifact
+  # Registry remote repositories under it. Empty pulls straight from upstream (local rendering only).
+  url: ""
+edge:
+  domain: ""
+  staticIpName: ""
+  certMapName: ""
+  cloudArmorPolicyName: ""
+  # Secret Manager secret with the LB -> Istio gateway certificate. Empty switches that hop to HTTP.
+  backendTlsSecret: ""
+gitops:
+  repoURL: ""
+  targetRevision: main
+
+# -----------------------------------------------------------------------------------------------
+# In-cluster toggles (§7.2). values-<env>.yaml overrides these.
+# -----------------------------------------------------------------------------------------------
+mesh:
+  defaultMtls: STRICT # STRICT | PERMISSIVE (DISABLE is not supported by ambient mode)
+  # Tenant namespaces that also accept plaintext while their callers are onboarded (namespace-level
+  # PERMISSIVE PeerAuthentication). Who is in the mesh is fixed by `namespaces` below, not by a list.
+  meshPermissive: []
+  accessLogs: false
+  waypoints: [] # tenant namespaces that get a waypoint (L7 metrics and policy)
+
+observability:
+  metrics:
+    scrapeInterval: 30s
+    retention: 30d
+    dropUnusedHistogramBuckets: true
+    storageSize: 50Gi
+    sampleLimit: 20000 # per-target sample limit
+  apiMetrics:
+    obi: { enabled: true }
+    ztunnel: { enabled: true }
+  tracing:
+    mode: sampled # off | sampled | full
+    samplePercent: 10
+    sources:
+      sdk: true
+      istioWaypoints: true
+      obi: false
+    collectorSamplePercent: 100
+  kiali: { enabled: false }
+  slo: { enabled: false }
+
+alerting:
+  enabled: true
+  heartbeat:
+    enabled: true
+    repeatInterval: 1m
+  # Where alerts go. Credentials come from the platform-alertmanager secret in Secret Manager.
+  receiver:
+    type: none # none | slack | pagerduty | webhook
+    slackChannel: "#platform-alerts"
+
+policy:
+  kyverno:
+    mode: audit # audit | enforce (general policies only; mesh guardrails always enforce)
+
+secrets:
+  secretManagerCsi: { enabled: false } # GKE add-on for apps (also needs the infra flag)
+
+ui:
+  exposure: none # none | iap
+  iap:
+    # Optional custom OAuth client. Empty uses the Google-managed OAuth client.
+    oauthClientId: ""
+    # Secret Manager secret holding the OAuth client secret (used only with oauthClientId).
+    oauthClientSecret: platform-iap-oauth-client
+
+# Application namespaces (apps-*). Created in wave -2 with PSA restricted and the mesh default.
+apps:
+  namespaces: []
+
+# -----------------------------------------------------------------------------------------------
+# Core components. Critical; on by default. Switching one off prunes its resources (§7.4 rule 2).
+# -----------------------------------------------------------------------------------------------
+components:
+  argocd: { enabled: true }
+  istio: { enabled: true } # base, istiod, istio-cni, ztunnel, mesh config
+  ingress: { enabled: true } # Istio ingress gateway + edge (GKE Gateway)
+  networkPolicies: { enabled: true }
+  kyverno: { enabled: true } # Kyverno + policies
+  externalSecrets: { enabled: true } # ESO + platform ExternalSecrets
+  metrics: { enabled: true } # VictoriaMetrics operator + stack, scrapes, dashboards, alert rules
+  otelCollector: { enabled: true }
+  apps: { enabled: true } # ApplicationSet for team workloads
+
+# -----------------------------------------------------------------------------------------------
+# Platform constants. Not toggles.
+# -----------------------------------------------------------------------------------------------
+argocd:
+  namespace: argocd
+  # The only identity allowed to write PeerAuthentications and to move namespaces between mesh lists.
+  controllerServiceAccount: argocd-application-controller
+
+# Storage class for platform data (§7.4 rule 2): disks outlive their PVCs. Created by the namespaces chart.
+retainStorageClass: premium-rwo-retain
+
+# Always out of the mesh and never managed by this chart (GKE-managed).
+systemNamespaces:
+  names: [kube-system, kube-public, kube-node-lease]
+  prefixes: [gke-, gmp-]
+
+# Namespaces this chart manages and their Pod Security level (§3.3). Mesh membership follows ownership:
+#   - tenant namespaces (tier: apps here, and every apps.namespaces entry) are always in the mesh, STRICT;
+#   - platform namespaces, run by cluster operators, are outside it, so nothing that installs or repairs
+#     the mesh depends on it. A platform namespace joins only with mesh: true and a stated reason.
+namespaces:
+  default: { psa: restricted, tier: apps } # treated as a tenant namespace: nothing runs unmeshed by accident
+  argocd: { psa: restricted }
+  istio-system: { psa: privileged }
+  istio-ingress: { psa: baseline }
+  kyverno: { psa: restricted }
+  external-secrets: { psa: restricted }
+  vm-operator: { psa: restricted }
+  monitoring: { psa: restricted }
+  # The scraper for tenant workloads (tenantScraper): tenant pods accept only mTLS, so it must be in the mesh.
+  monitoring-mesh: { psa: restricted, mesh: true }
+  monitoring-node: { psa: privileged }
+  otel: { psa: restricted }
+
+# The scraper for tenant workloads: a VMAgent in its own namespace, the only platform one in the mesh.
+# It writes to VictoriaMetrics in monitoring, outside the mesh, in plaintext on the vmsingle port.
+tenantScraper:
+  namespace: monitoring-mesh
+  remoteWrite: http://vmsingle-vmks.monitoring.svc.cluster.local:8428/api/v1/write
+  writePort: 8428
+
+network:
+  # nodeCidrs and controlPlaneCidr differ per cluster: each cluster's values-<key>.yaml has them.
+  # Container ports the platform scraper (monitoring, outside the mesh) may reach in other platform
+  # namespaces. tests/test_upstream.py fails if a scrape target's port is missing here.
+  metricsPorts: [8000, 8080, 8082, 8083, 8084, 8443, 8888, 9090, 9100, 15014, 15020]
+  # The collector's OTLP ports (gRPC, HTTP).
+  otlpPorts: [4317, 4318]
+
+# Kubernetes minor versions the pinned Istio release supports (Istio support matrix). An alert fires
+# when nodes run anything else. Bump with the Istio charts (docs/runbooks/upgrades.md).
+istioSupportedKubernetes:
+  min: "1.33"
+  max: "1.37"
+
+# grafana.com dashboards published by the Istio project (downloaded by Grafana at startup). Pin the
+# revision: the Grafana chart falls back to revision 1. Bump with the Istio charts (docs/runbooks/upgrades.md).
+grafanaDashboards:
+  istio:
+    istio-mesh: { gnetId: 7639, revision: 353 }
+    istio-service: { gnetId: 7636, revision: 352 }
+    istio-workload: { gnetId: 7630, revision: 353 }
+    istio-control-plane: { gnetId: 7645, revision: 352 }
+    istio-ztunnel: { gnetId: 21306, revision: 120 }
+
+# Image of the Google-built OpenTelemetry Collector (not mirrored: served from Google's Artifact Registry).
+images:
+  otelcolGoogle:
+    repository: us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google
+    tag: "0.167.0"
+
+# -----------------------------------------------------------------------------------------------
+# Pinned charts (§8). Renovate bumps these (renovate.json); keep the key order for its regex.
+# -----------------------------------------------------------------------------------------------
+charts:
+  argocd:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    version: 10.20.12
+  istioBase:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: base
+    version: 1.32.2
+  istiod:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: istiod
+    version: 1.32.2
+  istioCni:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: cni
+    version: 1.32.2
+  ztunnel:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: ztunnel
+    version: 1.32.2
+  istioGateway:
+    repoURL: https://blob.istio.io/istio-release/charts
+    chart: gateway
+    version: 1.32.2
+  kyverno:
+    repoURL: https://kyverno.github.io/kyverno
+    chart: kyverno
+    version: 3.10.0
+  externalSecrets:
+    repoURL: https://charts.external-secrets.io
+    chart: external-secrets
+    version: 3.0.0
+  vmOperator:
+    repoURL: https://victoriametrics.github.io/helm-charts
+    chart: victoria-metrics-operator
+    version: 0.69.0
+  vmStack:
+    repoURL: https://victoriametrics.github.io/helm-charts
+    chart: victoria-metrics-k8s-stack
+    version: 0.100.2
+  otelCollector:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    version: 0.185.0
+  obi:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-ebpf-instrumentation
+    version: 0.16.8
+  kiali:
+    repoURL: https://kiali.org/helm-charts
+    chart: kiali-server
+    version: 2.36.1
+  sloth:
+    repoURL: https://slok.github.io/sloth
+    chart: sloth
+    version: 0.16.0
+  prometheusOperatorCrds:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-operator-crds
+    version: 34.0.0

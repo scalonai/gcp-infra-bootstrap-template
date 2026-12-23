@@ -1,0 +1,144 @@
+# VictoriaMetrics k8s stack (chart victoria-metrics-k8s-stack), release "vmks" in monitoring.
+# Retention, scrape interval, storage size, histogram drops, image registries and the Alertmanager
+# configuration secret are set by gitops/platform/templates/observability.yaml from values-<env>.yaml.
+fullnameOverride: vmks
+
+# The operator is its own Application (vm-operator namespace).
+victoria-metrics-operator:
+  enabled: false
+
+# monitoring is PSA restricted. The operator builds the pods of the VM components (vmsingle, vmagent,
+# vmalert, alertmanager below) from their securityContext. It takes both the pod's and every container's
+# settings from it, and once it is set, useStrictSecurity adds nothing: a securityContext without the
+# container fields gets pods the API server refuses. So the anchor below lists everything strict mode
+# would set (operator factory/build/security.go), and every VM component uses it. tests/test_upstream.py
+# checks the pods the operator will build.
+syncJob:
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    fsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]
+
+defaultDashboards:
+  enabled: true
+defaultRules:
+  enabled: true
+
+# --- GKE: the control plane is Google-managed ------------------------------------------------------
+kubeApiServer:
+  enabled: true
+kubeControllerManager:
+  enabled: false # not reachable on GKE
+kubeScheduler:
+  enabled: false # not reachable on GKE
+kubeEtcd:
+  enabled: false # not reachable on GKE
+kubeProxy:
+  enabled: false # Dataplane V2 has no kube-proxy
+coreDns:
+  enabled: false # GKE runs kube-dns
+kubeDns:
+  enabled: true
+kubelet:
+  enabled: true
+
+vmsingle:
+  enabled: true
+  spec:
+    useStrictSecurity: true
+    securityContext: &restricted-vm
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+      fsGroup: 65534
+      seccompProfile:
+        type: RuntimeDefault
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    storage:
+      storageClassName: premium-rwo-retain # set by the platform chart (retainStorageClass)
+      accessModes: [ReadWriteOnce]
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits: { memory: 4Gi }
+
+vmagent:
+  enabled: true
+  spec:
+    useStrictSecurity: true
+    securityContext: *restricted-vm
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 1Gi }
+
+vmalert:
+  enabled: true
+  spec:
+    useStrictSecurity: true
+    securityContext: *restricted-vm
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { memory: 256Mi }
+
+alertmanager:
+  spec:
+    useStrictSecurity: true
+    securityContext: *restricted-vm
+    resources:
+      requests: { cpu: 25m, memory: 64Mi }
+      limits: { memory: 256Mi }
+
+grafana:
+  enabled: true
+  # Admin credentials come from the grafana-admin Secret (ExternalSecret, platform-secrets chart).
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  persistence:
+    enabled: false # dashboards and datasources are provisioned from Git
+  testFramework:
+    enabled: false # Helm test pods are not run by Argo CD
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard
+      labelValue: "1"
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+  grafana.ini:
+    analytics:
+      check_for_updates: false
+      reporting_enabled: false
+    auth.anonymous:
+      enabled: false
+    users:
+      allow_sign_up: false
+
+kube-state-metrics:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+prometheus-node-exporter:
+  # monitoring-node is PSA privileged and out of the mesh (hostNetwork/hostPID DaemonSets).
+  namespaceOverride: monitoring-node
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 128Mi }

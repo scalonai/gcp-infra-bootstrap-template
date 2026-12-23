@@ -1,0 +1,48 @@
+{{- if .Values.components.kyverno.enabled -}}
+{{- /* Kyverno (wave 0) and the platform policies (wave 1, §6.7). */ -}}
+{{- $t := .Values.observability.tracing -}}
+{{- $sampler := dict "off" "always_off" "sampled" "parentbased_traceidratio" "full" "parentbased_always_on" -}}
+{{- /* Kyverno's webhooks skip the core GKE namespaces and Argo CD's: Argo CD repairs Kyverno, so it must never
+wait for it. The chart also skips Kyverno's own namespace. Each policy narrows its scope further. */ -}}
+
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "kyverno"
+  "namespace" "kyverno"
+  "wave" 0
+  "chart" .Values.charts.kyverno
+  "valueFiles" (list "gitops/components/policy/kyverno-values.yaml")
+  "values" (dict
+    "config" (dict "webhooks" (dict "namespaceSelector" (dict "matchExpressions" (list (dict
+      "key" "kubernetes.io/metadata.name"
+      "operator" "NotIn"
+      "values" (concat .Values.systemNamespaces.names (list .Values.argocd.namespace)))))))
+    "global" (dict "image" (dict "registry" (include "platform.registry" (list $ "ghcr-io"))))
+    "test" (dict "image" (dict "registry" (include "platform.registry" (list $ "ghcr-io")))))
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "kyverno-policies"
+  "component" "kyverno"
+  "namespace" "kyverno"
+  "wave" 1
+  "path" "gitops/components/policy/policies"
+  "values" (dict
+    "argocdController" (printf "system:serviceaccount:%s:%s" .Values.argocd.namespace .Values.argocd.controllerServiceAccount)
+    "mesh" (dict
+      "defaultMtls" .Values.mesh.defaultMtls
+      "meshPermissive" .Values.mesh.meshPermissive)
+    "systemNamespaces" .Values.systemNamespaces
+    "general" (dict
+      "mode" .Values.policy.kyverno.mode
+      "privilegedNamespaces" (list "istio-system" "monitoring-node")
+      "allowedImagePrefixes" (ternary
+        (list (printf "%s/" (trimSuffix "/" .Values.registry.url)) (printf "%s:" .Values.images.otelcolGoogle.repository))
+        (list)
+        (ne .Values.registry.url "")))
+    "otelEnv" (dict
+      "enabled" $t.sources.sdk
+      "endpoint" (printf "http://%s:4318" (include "platform.otelCollector.host" .))
+      "sampler" (index $sampler $t.mode)
+      "samplerArg" (include "platform.tracing.ratio" .)))
+)) }}
+{{- end }}

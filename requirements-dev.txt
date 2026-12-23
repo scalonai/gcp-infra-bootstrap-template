@@ -1,0 +1,4 @@
+# Test and CI tooling (tests/, ci/render.py).
+jsonschema==4.26.0
+pytest==9.2.0
+PyYAML==6.0.5

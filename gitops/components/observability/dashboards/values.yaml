@@ -1,0 +1,4 @@
+# Rendered by gitops/platform/templates/observability.yaml; these defaults exist for local rendering only.
+# Istio, ztunnel, Argo CD and Kyverno dashboards that exist on grafana.com are downloaded by Grafana
+# (gnetId, platform chart); this chart carries the dashboards written for this platform.
+obi: true

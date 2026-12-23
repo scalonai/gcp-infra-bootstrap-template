@@ -1,0 +1,27 @@
+# Rendered by gitops/platform/templates/ingress.yaml; these defaults exist for local rendering only.
+domain: platform.example.com
+staticIpName: ""              # global address created by infra/modules/edge
+certMapName: ""               # Certificate Manager map (apex + wildcard)
+cloudArmorPolicyName: ""      # attached to every backend service
+gatewayService: istio-ingressgateway
+gatewaySelector:
+  istio: ingressgateway
+backendTls:
+  enabled: true
+  secretManagerSecret: platform-edge-tls  # JSON {"tls.crt","tls.key"}, created by infra/modules/edge
+  secretName: edge-backend-tls
+clusterSecretStore: gcpsm
+logSampleRate: 100000         # GCPBackendPolicy logging sample rate, in millionths (100000 = 10%)
+ui:
+  iap: false
+  oauthClientId: ""           # empty: Google-managed OAuth client
+  oauthClientSecret: ""       # Secret Manager secret with the custom client's secret
+  serviceName: platform-ui
+  hosts: []
+  # - host: grafana.platform.example.com
+  #   namespace: monitoring
+  #   service: vmks-grafana
+  #   port: 80
+  #   podPort: 3000            # container port (the platform chart's NetworkPolicy opens it to the gateway)
+  #   tls: false               # true: the backend serves its own TLS and the gateway re-encrypts
+  #   enabled: true

@@ -1,0 +1,40 @@
+{{- if .Values.components.ingress.enabled -}}
+{{- /*
+Wave 2: Istio ingress gateway, then the edge (§6.5 Ingress):
+  Users -> global external ALB (GKE Gateway, Cloud Armor, Certificate Manager)
+        -> Istio ingress gateway (HTTPS re-encryption, or HTTP) -> tenant workloads (HBONE mTLS)
+                                                                 -> platform UIs (outside the mesh)
+*/ -}}
+{{- $backendTls := ne .Values.edge.backendTlsSecret "" -}}
+{{- $uiHosts := include "platform.uiHosts" . | fromJsonArray -}}
+
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "istio-ingress"
+  "component" "ingress"
+  "namespace" "istio-ingress"
+  "wave" 2
+  "releaseName" "istio-ingressgateway"
+  "chart" .Values.charts.istioGateway
+  "valueFiles" (list "gitops/components/ingress/gateway-values.yaml")
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "edge"
+  "component" "ingress"
+  "namespace" "istio-ingress"
+  "wave" 2
+  "path" "gitops/components/ingress/edge"
+  "values" (dict
+    "domain" (required "edge.domain is injected by the root ApplicationSet" .Values.edge.domain)
+    "staticIpName" .Values.edge.staticIpName
+    "certMapName" .Values.edge.certMapName
+    "cloudArmorPolicyName" .Values.edge.cloudArmorPolicyName
+    "backendTls" (dict "enabled" $backendTls "secretManagerSecret" .Values.edge.backendTlsSecret)
+    "gatewayService" "istio-ingressgateway"
+    "ui" (dict
+      "iap" (eq .Values.ui.exposure "iap")
+      "oauthClientId" .Values.ui.iap.oauthClientId
+      "oauthClientSecret" .Values.ui.iap.oauthClientSecret
+      "hosts" $uiHosts))
+)) }}
+{{- end }}

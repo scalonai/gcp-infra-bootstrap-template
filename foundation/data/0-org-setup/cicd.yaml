@@ -1,0 +1,44 @@
+# Copyright 2025 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Changed from the original in Google's Cloud Foundation Fabric v61.0.0:
+# fast/stages/0-org-setup/datasets/classic/cicd.yaml
+
+# yaml-language-server: $schema=../../fabric/fast/stages/0-org-setup/schemas/cicd-workflows.schema.json
+
+# Workload identity federation for this repository's GitHub Actions (layers 2 and 3).
+# FAST binds roles/iam.workloadIdentityUser on the two service accounts:
+# - plan:  any workflow of the repository (pull requests run plans);
+# - apply: only workflows running on the apply branches.
+# FAST also renders a sample workflow into its output files; this repository ships its own in
+# .github/workflows, so the provider and tfvars file names below are only required placeholders.
+gke-platform:
+  provider_files:
+    apply: gke-platform-providers.tf
+    plan: gke-platform-ro-providers.tf
+  repository:
+    # config: github.repository
+    name: your-org/your-repo
+    type: github
+    apply_branches:
+      - main
+  service_accounts:
+    apply: $iam_principals:service_accounts/iac-0/iac-gke-cicd-rw
+    plan: $iam_principals:service_accounts/iac-0/iac-gke-cicd-ro
+  tfvars_files: []
+  workload_identity:
+    pool: $workload_identity_pools:iac-0/default
+    provider: $workload_identity_providers:iac-0/default/github-default
+    iam_principalsets:
+      template: github

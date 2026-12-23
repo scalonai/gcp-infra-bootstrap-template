@@ -1,0 +1,26 @@
+name: platform.istio
+rules:
+  - alert: IstiodUnavailable
+    expr: absent(up{job=~".*istiod.*"} == 1)
+    for: 5m
+    labels: { severity: critical }
+    annotations:
+      summary: No istiod instance is up
+      description: ztunnel, waypoints and gateways keep their last configuration, but no new workload gets certificates or config.
+      runbook: docs/runbooks/upgrades.md#istio
+  - alert: ZtunnelNotReady
+    expr: kube_daemonset_status_number_unavailable{namespace="istio-system", daemonset="ztunnel"} > 0
+    for: 10m
+    labels: { severity: critical }
+    annotations:
+      summary: "{{ $value }} ztunnel pods unavailable"
+      description: Pods on the affected nodes cannot reach STRICT services (ambient data plane down on those nodes).
+      runbook: docs/runbooks/mtls-rollout.md
+  - alert: IstioCniNotReady
+    expr: kube_daemonset_status_number_unavailable{namespace="istio-system", daemonset="istio-cni-node"} > 0
+    for: 10m
+    labels: { severity: critical }
+    annotations:
+      summary: "{{ $value }} istio-cni pods unavailable"
+      description: New pods on the affected nodes are not added to the ambient mesh.
+      runbook: docs/runbooks/mtls-rollout.md

@@ -1,0 +1,268 @@
+{{- /*
+Observability (§6.6): metrics, API-level metrics, traces, dashboards and alerting.
+Images the VictoriaMetrics operator deploys (vmsingle, vmagent, vmalert, alertmanager) get the registry
+from VM_CONTAINERREGISTRY (operator global.image.registry); chart-deployed images are rewritten here.
+*/ -}}
+{{- $o := .Values.observability -}}
+{{- $t := $o.tracing -}}
+{{- $docker := include "platform.registry" (list $ "docker-io") -}}
+{{- $quay := include "platform.registry" (list $ "quay-io") -}}
+{{- $ghcr := include "platform.registry" (list $ "ghcr-io") -}}
+{{- $k8s := include "platform.registry" (list $ "registry-k8s-io") -}}
+
+{{- if .Values.components.metrics.enabled }}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "vm-operator"
+  "component" "metrics"
+  "namespace" "vm-operator"
+  "wave" -1
+  "chart" .Values.charts.vmOperator
+  "valueFiles" (list "gitops/components/observability/metrics/operator-values.yaml")
+  "values" (dict
+    "global" (dict "image" (dict "registry" $docker))
+    "crds" (dict "cleanup" (dict "image" (dict "repository" (printf "%s/kubectl" $k8s)))))
+  "ignoreDifferences" (list
+    (dict "group" "" "kind" "Secret" "name" "vm-operator-victoria-metrics-operator-validation" "namespace" "vm-operator" "jsonPointers" (list "/data")))
+)) }}
+---
+{{- $grafanaIni := dict -}}
+{{- if eq .Values.ui.exposure "iap" -}}
+{{- $grafanaIni = dict "server" (dict "root_url" (printf "https://grafana.%s" .Values.edge.domain)) -}}
+{{- end -}}
+{{- /* grafana.com dashboards (Istio org), downloaded by Grafana at startup; revisions pinned in values. */ -}}
+{{- $gnet := dict -}}
+{{- if .Values.components.istio.enabled -}}
+{{- range $name, $d := .Values.grafanaDashboards.istio -}}
+{{- if or (ne $name "istio-ztunnel") $o.apiMetrics.ztunnel.enabled -}}
+{{- $_ := set $gnet $name (dict "gnetId" $d.gnetId "revision" $d.revision "datasource" "VictoriaMetrics") -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $grafana := dict
+  "image" (dict "registry" $docker)
+  "sidecar" (dict "image" (dict "registry" $quay))
+  "downloadDashboardsImage" (dict "registry" $docker)
+  "grafana.ini" $grafanaIni
+-}}
+{{- if $gnet -}}
+{{- $_ := set $grafana "dashboardProviders" (dict "dashboardproviders.yaml" (dict
+      "apiVersion" 1
+      "providers" (list (dict "name" "istio" "orgId" 1 "folder" "Istio" "type" "file" "disableDeletion" true "editable" false
+        "options" (dict "path" "/var/lib/grafana/dashboards/istio"))))) -}}
+{{- $_ := set $grafana "dashboards" (dict "istio" $gnet) -}}
+{{- end -}}
+{{- /*
+Two scrapers (§3.3). Tenant pods accept only mTLS, so the one that reads them (VMAgent "tenants", scrapes
+chart) runs in the mesh and selects only namespaces in it. The platform scraper (vmks) selects everything
+else and stays outside the mesh, so platform metrics and alerts survive a broken mesh.
+*/ -}}
+{{- $agent := dict
+  "scrapeInterval" $o.metrics.scrapeInterval
+  "externalLabels" (dict "cluster" .Values.cluster.name)
+  "extraArgs" (dict
+    "promscrape.streamParse" "true"
+    "promscrape.seriesLimitPerTarget" (toString $o.metrics.sampleLimit))
+  "inlineRelabelConfig" (ternary
+    (list (dict "action" "drop" "source_labels" (list "__name__") "regex" "(apiserver_request_body_size_bytes|apiserver_response_sizes|apiserver_watch_events_sizes|rest_client_request_size_bytes|rest_client_response_size_bytes|istio_request_bytes|istio_response_bytes|etcd_request_duration_seconds|workqueue_queue_duration_seconds|workqueue_work_duration_seconds)_bucket"))
+    (list)
+    $o.metrics.dropUnusedHistogramBuckets)
+-}}
+{{- $outsideMesh := dict "matchExpressions" (list (dict "key" "istio.io/dataplane-mode" "operator" "NotIn" "values" (list "ambient"))) -}}
+{{- $insideMesh := dict "matchLabels" (dict "istio.io/dataplane-mode" "ambient") -}}
+{{- $platformAgent := deepCopy $agent -}}
+{{- $tenantAgent := merge (dict "selectAllByDefault" false "remoteWrite" (list (dict "url" .Values.tenantScraper.remoteWrite))) (deepCopy $agent) -}}
+{{- range list "serviceScrape" "podScrape" "probe" "staticScrape" "scrapeConfig" -}}
+{{- $_ := set $platformAgent (printf "%sNamespaceSelector" .) $outsideMesh -}}
+{{- $_ := set $tenantAgent (printf "%sNamespaceSelector" .) $insideMesh -}}
+{{- end -}}
+{{- $_ := set $platformAgent "nodeScrapeNamespaceSelector" $outsideMesh -}}
+{{- $metricsValues := dict
+  "argocdReleaseOverride" "metrics"
+  "vmsingle" (dict "spec" (dict
+    "retentionPeriod" $o.metrics.retention
+    "extraArgs" (dict "dedup.minScrapeInterval" $o.metrics.scrapeInterval)
+    "storage" (dict
+      "storageClassName" .Values.retainStorageClass
+      "resources" (dict "requests" (dict "storage" $o.metrics.storageSize)))))
+  "vmagent" (dict "spec" $platformAgent)
+  "vmalert" (dict "spec" (dict
+    "extraArgs" (ternary (dict "http.pathPrefix" "/") (dict "http.pathPrefix" "/" "notifier.blackhole" "true") .Values.alerting.enabled)))
+  "alertmanager" (dict
+    "enabled" .Values.alerting.enabled
+    "spec" (dict "configSecret" "alertmanager-config"))
+  "grafana" $grafana
+  "kube-state-metrics" (dict "image" (dict "registry" $k8s))
+  "prometheus-node-exporter" (dict "image" (dict "registry" $quay))
+  "syncJob" (dict "image" (dict "repository" (printf "%s/victoriametrics/sync-job" $ghcr)))
+-}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "metrics"
+  "namespace" "monitoring"
+  "wave" 1
+  "releaseName" "vmks"
+  "chart" .Values.charts.vmStack
+  "valueFiles" (list "gitops/components/observability/metrics/values.yaml")
+  "values" $metricsValues
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "scrapes"
+  "component" "metrics"
+  "namespace" "monitoring"
+  "wave" 2
+  "path" "gitops/components/observability/metrics/scrapes"
+  "values" (dict
+    "ztunnel" $o.apiMetrics.ztunnel.enabled
+    "obi" $o.apiMetrics.obi.enabled
+    "istio" .Values.components.istio.enabled
+    "ingress" .Values.components.ingress.enabled
+    "waypoints" .Values.mesh.waypoints
+    "argocd" .Values.components.argocd.enabled
+    "kyverno" .Values.components.kyverno.enabled
+    "externalSecrets" .Values.components.externalSecrets.enabled
+    "otelCollector" .Values.components.otelCollector.enabled
+    "sampleLimit" $o.metrics.sampleLimit
+    "tenantAgent" (dict "namespace" .Values.tenantScraper.namespace "spec" $tenantAgent))
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "dashboards"
+  "component" "metrics"
+  "namespace" "monitoring"
+  "wave" 2
+  "path" "gitops/components/observability/dashboards"
+  "values" (dict "obi" $o.apiMetrics.obi.enabled)
+)) }}
+{{- if .Values.alerting.enabled }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "alerts"
+  "component" "metrics"
+  "namespace" "monitoring"
+  "wave" 2
+  "path" "gitops/components/observability/alerts"
+  "values" (dict
+    "istio" .Values.components.istio.enabled
+    "argocd" .Values.components.argocd.enabled
+    "otelCollector" .Values.components.otelCollector.enabled
+    "ingress" .Values.components.ingress.enabled
+    "externalSecrets" .Values.components.externalSecrets.enabled
+    "istioSupportedKubernetes" .Values.istioSupportedKubernetes)
+)) }}
+{{- end }}
+{{- end }}
+
+{{- if and .Values.components.metrics.enabled $o.apiMetrics.obi.enabled }}
+---
+{{- $obiTraces := and (ne $t.mode "off") $t.sources.obi -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "obi"
+  "component" "metrics"
+  "namespace" "monitoring-node"
+  "wave" 1
+  "chart" .Values.charts.obi
+  "valueFiles" (list "gitops/components/observability/obi/values.yaml")
+  "values" (dict
+    "image" (dict "registry" $ghcr)
+    "k8sCache" (dict "image" (dict "registry" $ghcr))
+    "config" (dict "data" (dict
+      "file_format" "1.0"
+      "log_level" "info"
+      "meter_provider" (dict "readers" (list (dict "pull" (dict "exporter" (dict "prometheus/development" (dict "port" 9090))))))
+      "tracer_provider" (dict
+        "sampler" (ternary
+          (dict "parent_based" (dict "root" (dict "trace_id_ratio_based" (dict "ratio" (include "platform.tracing.ratio" . | float64)))))
+          (dict "always_off" (dict))
+          $obiTraces)
+        "processors" (list (dict "batch" (dict "exporter" (dict "otlp_grpc" (dict
+          "endpoint" (printf "http://%s:4317" (include "platform.otelCollector.host" .))
+          "tls" (dict "insecure" true)))))))
+      "extensions" (dict "obi" (dict
+        "version" "2.0"
+        "enrich" (dict "enrichers" (dict "kubernetes" (dict "mode" "enabled")))
+        "capture" (dict
+          "policy" (dict "default_action" "exclude" "match_order" "first_match_wins")
+          "rules" (list
+            (dict "name" "exclude-obi-and-collectors" "action" "exclude"
+              "match" (dict "process" (dict "exe_path_glob" (list "{*/obi,obi,*ebpf-instrument*,*otelcol*}"))))
+            (dict "name" "exclude-system-namespaces" "action" "exclude"
+              "match" (dict "kubernetes" (dict "namespace_glob" (concat .Values.systemNamespaces.names (list "gke-*" "gmp-*" "istio-system" "istio-ingress" "monitoring-node")))))
+            (dict "name" "include-all-kubernetes-applications" "action" "include"
+              "match" (dict "kubernetes" (dict "namespace_glob" (list "*")) "process" (dict "exe_path_glob" (list "*")))))))))))
+)) }}
+{{- end }}
+
+{{- if .Values.components.otelCollector.enabled }}
+---
+{{- $exporter := ternary "nop" "otlp_http" (eq $t.mode "off") -}}
+{{- $processors := list "memory_limiter" -}}
+{{- if lt (float64 $t.collectorSamplePercent) 100.0 -}}{{- $processors = append $processors "probabilistic_sampler" -}}{{- end -}}
+{{- $processors = append $processors "resource/gcp_project_id" -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "otel-collector"
+  "namespace" "otel"
+  "wave" 1
+  "chart" .Values.charts.otelCollector
+  "valueFiles" (list "gitops/components/observability/otel-collector/values.yaml")
+  "values" (dict
+    "image" (dict "repository" .Values.images.otelcolGoogle.repository "tag" .Values.images.otelcolGoogle.tag)
+    "alternateConfig" (dict
+      "extensions" (dict
+        "health_check" (dict "endpoint" "${env:MY_POD_IP}:13133")
+        "googleclientauth" (dict "project" .Values.gcp.projectId "quota_project" .Values.gcp.projectId))
+      "receivers" (dict "otlp" (dict "protocols" (dict
+        "grpc" (dict "endpoint" "${env:MY_POD_IP}:4317")
+        "http" (dict "endpoint" "${env:MY_POD_IP}:4318"))))
+      "processors" (dict
+        "memory_limiter" (dict "check_interval" "1s" "limit_percentage" 80 "spike_limit_percentage" 20)
+        "probabilistic_sampler" (dict "sampling_percentage" $t.collectorSamplePercent "mode" "proportional")
+        "resource/gcp_project_id" (dict "attributes" (list (dict "key" "gcp.project_id" "value" .Values.gcp.projectId "action" "insert"))))
+      "exporters" (dict
+        "nop" (dict)
+        "otlp_http" (dict
+          "encoding" "proto"
+          "endpoint" "https://telemetry.googleapis.com"
+          "auth" (dict "authenticator" "googleclientauth")
+          "sending_queue" (dict "enabled" true "batch" (dict "flush_timeout" "5s" "min_size" 512 "max_size" 2048))))
+      "service" (dict
+        "extensions" (list "health_check" "googleclientauth")
+        "telemetry" (dict "metrics" (dict "readers" (list (dict "pull" (dict "exporter" (dict "prometheus" (dict "host" "${env:MY_POD_IP}" "port" 8888)))))))
+        "pipelines" (dict "traces" (dict
+          "receivers" (list "otlp")
+          "processors" $processors
+          "exporters" (list $exporter))))))
+)) }}
+{{- end }}
+
+{{- if and .Values.components.metrics.enabled $o.kiali.enabled }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "kiali"
+  "namespace" "monitoring"
+  "wave" 3
+  "chart" .Values.charts.kiali
+  "valueFiles" (list "gitops/components/observability/kiali-values.yaml")
+  "values" (dict "deployment" (dict "image_name" (printf "%s/kiali/kiali" $quay)))
+)) }}
+{{- end }}
+
+{{- if and .Values.components.metrics.enabled $o.slo.enabled }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "prometheus-operator-crds"
+  "component" "slo"
+  "namespace" "monitoring"
+  "wave" 2
+  "chart" .Values.charts.prometheusOperatorCrds
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "sloth"
+  "component" "slo"
+  "namespace" "monitoring"
+  "wave" 3
+  "chart" .Values.charts.sloth
+  "valueFiles" (list "gitops/components/observability/sloth-values.yaml")
+  "values" (dict "image" (dict "registry" $ghcr))
+)) }}
+{{- end }}

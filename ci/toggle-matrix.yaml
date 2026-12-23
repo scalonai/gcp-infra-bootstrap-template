@@ -1,0 +1,121 @@
+# Toggle combinations rendered in CI (§9): helm template of gitops/platform, then every child
+# Application (ci/render.py), kubeconform (ci/validate.sh) and the invariants in tests/.
+# `values` are merged over values.yaml + values-<env>.yaml; `expectFailure` combinations must be rejected
+# by the chart's validation with that message.
+
+# What the root ApplicationSet injects from the Argo CD cluster secret (layer 3).
+injected:
+  cluster: { name: gke-prod }
+  gcp: { projectId: ci-prod-gke-0, region: us-central1 }
+  registry: { url: us-central1-docker.pkg.dev/ci-prod-gke-0 }
+  edge:
+    domain: platform.example.com
+    staticIpName: gke-prod-edge
+    certMapName: gke-prod
+    cloudArmorPolicyName: gke-prod-edge
+    backendTlsSecret: platform-edge-tls
+  gitops:
+    repoURL: https://github.com/example/gke-platform.git
+    targetRevision: main
+
+combinations:
+  - name: prod
+    description: values-prod.yaml as committed.
+    env: prod
+
+  - name: everything-on
+    description: Every optional feature, tracing at full, policies enforcing, UIs behind IAP.
+    env: prod
+    values:
+      mesh:
+        accessLogs: true
+        waypoints: [apps-demo]
+      apps:
+        namespaces: [apps-demo]
+      observability:
+        tracing:
+          mode: full
+          sources: { sdk: true, istioWaypoints: true, obi: true }
+          collectorSamplePercent: 50
+        kiali: { enabled: true }
+        slo: { enabled: true }
+      alerting:
+        receiver: { type: slack }
+      policy:
+        kyverno: { mode: enforce }
+      ui:
+        exposure: iap
+        iap: { oauthClientId: 1234567890-abc.apps.googleusercontent.com }
+
+  - name: minimal
+    description: Lowest cost - no traces, no OBI, no alerting, permissive mesh default.
+    env: prod
+    values:
+      mesh:
+        defaultMtls: PERMISSIVE
+      observability:
+        apiMetrics:
+          obi: { enabled: false }
+          ztunnel: { enabled: false }
+        tracing:
+          mode: "off"
+      alerting:
+        enabled: false
+        heartbeat: { enabled: false }
+      components:
+        apps: { enabled: false }
+
+  - name: pagerduty-no-heartbeat
+    description: PagerDuty receiver without the dead man's switch; sampled tracing with a collector cut.
+    env: prod
+    values:
+      alerting:
+        heartbeat: { enabled: false }
+        receiver: { type: pagerduty }
+      observability:
+        tracing:
+          collectorSamplePercent: 25
+
+  - name: edge-http-backend
+    description: No backend certificate - the load balancer talks HTTP to the Istio ingress gateway.
+    env: prod
+    values:
+      edge: { backendTlsSecret: "" }
+      ui: { exposure: iap }
+
+  # --- Must be rejected ------------------------------------------------------------------------------
+  - name: invalid-mtls-disable
+    env: prod
+    values:
+      mesh: { defaultMtls: DISABLE }
+    expectFailure: "mesh.defaultMtls must be STRICT or PERMISSIVE"
+
+  - name: invalid-platform-namespace-permissive
+    env: prod
+    values:
+      mesh: { meshPermissive: [kyverno] }
+    expectFailure: 'mesh.meshPermissive namespace "kyverno" is not in the mesh'
+
+  - name: invalid-system-namespace-listed
+    env: prod
+    values:
+      mesh: { meshPermissive: [gke-managed-system] }
+    expectFailure: 'namespace "gke-managed-system" is GKE-managed'
+
+  - name: invalid-ingress-without-istio
+    env: prod
+    values:
+      components: { istio: { enabled: false } }
+    expectFailure: "components.ingress requires components.istio"
+
+  - name: invalid-app-namespace-prefix
+    env: prod
+    values:
+      apps: { namespaces: [payments] }
+    expectFailure: 'apps.namespaces entry "payments" must start with apps-'
+
+  - name: invalid-tracing-mode
+    env: prod
+    values:
+      observability: { tracing: { mode: always } }
+    expectFailure: "observability.tracing.mode must be off, sampled or full"

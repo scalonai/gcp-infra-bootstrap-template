@@ -1,0 +1,23 @@
+{{- /* Wave -2: every managed namespace with its PSA level and mesh enrollment (§3.3). */ -}}
+{{- $namespaces := list -}}
+{{- range (include "platform.managedNamespaces" . | fromJsonArray) -}}
+{{- $psa := "restricted" -}}
+{{- $tier := "apps" -}}
+{{- if hasKey $.Values.namespaces . -}}
+{{- $psa = (index $.Values.namespaces .).psa -}}
+{{- $tier = (index $.Values.namespaces .).tier | default "platform" -}}
+{{- end -}}
+{{- $namespaces = append $namespaces (dict
+      "name" .
+      "psa" $psa
+      "ambient" (eq (include "platform.inMesh" (list $ .)) "true")
+      "useWaypoint" (has . $.Values.mesh.waypoints)
+      "tier" $tier) -}}
+{{- end -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "namespaces"
+  "namespace" .Values.argocd.namespace
+  "wave" -2
+  "path" "gitops/components/namespaces"
+  "values" (dict "namespaces" $namespaces "retainStorageClass" .Values.retainStorageClass)
+)) }}

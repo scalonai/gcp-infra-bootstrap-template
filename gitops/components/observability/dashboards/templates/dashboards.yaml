@@ -1,0 +1,18 @@
+{{- $dashboards := dict -}}
+{{- if .Values.obi -}}{{- $_ := set $dashboards "obi-red" "files/obi-red.json" -}}{{- end -}}
+{{- range $name, $file := $dashboards }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: platform
+  annotations:
+    grafana_folder: Platform
+data:
+  {{ $name }}.json: |-
+    {{- $.Files.Get $file | nindent 4 }}
+{{- end }}

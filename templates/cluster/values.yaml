@@ -1,0 +1,78 @@
+# One cluster's in-cluster toggles (§7.2), from templates/cluster/values.yaml. The root ApplicationSet merges
+# them over values.yaml for the cluster whose env label is this file's <key>. Argo CD applies changes minutes
+# after merge; no Terraform run.
+#
+# foundation/scripts/configure.py writes the line below each "# config: <setting>" comment from config.toml:
+# change it there. The rest is this cluster's fine-tuning, which stays in this file.
+
+network:
+  # The cluster's node subnet. The collector's NetworkPolicy allows OTLP from these (host-network OBI).
+  # config: network.node_ranges
+  nodeCidrs: ["10.0.0.0/24"]
+  # Private-cluster control plane range (webhooks).
+  # config: network.control_plane
+  controlPlaneCidr: 172.16.0.0/28
+
+mesh:
+  defaultMtls: STRICT           # mTLS mode for everything in the mesh
+  # Tenant namespaces (apps-*, default) are always in the mesh; platform namespaces are not (one exception,
+  # the tenant metrics scraper). That split is fixed in gitops/platform/values.yaml, not configurable here.
+  # GKE system namespaces (kube-system, kube-public, kube-node-lease, gke-*, gmp-*) are always out.
+  meshPermissive: []            # tenant namespaces that also accept plaintext, while onboarding them
+  accessLogs: false
+  waypoints: []                 # e.g. [apps-payments] → L7 metrics/policy for that namespace
+
+observability:
+  metrics:
+    scrapeInterval: 30s         # 60s halves sample volume
+    # config: monitoring.metrics_retention
+    retention: 30d
+    # config: monitoring.metrics_storage
+    storageSize: 50Gi
+    dropUnusedHistogramBuckets: true
+  apiMetrics:
+    obi:     { enabled: true }  # HTTP/gRPC RED for every service
+    ztunnel: { enabled: true }  # L4 metrics (cheap; keep on)
+  tracing:
+    # config: monitoring.tracing
+    mode: sampled
+    # config: monitoring.trace_sample_percent
+    samplePercent: 10           # head-sampling ratio used by SDKs, Istio and OBI
+    sources:
+      sdk: true                 # Kyverno injects OTEL_* env into enrolled namespaces
+      istioWaypoints: true      # only matters where waypoints exist
+      obi: false                # OBI spans (metrics stay on regardless)
+    collectorSamplePercent: 100 # extra cut applied after head sampling (multiplies)
+  kiali:
+    # config: monitoring.kiali
+    enabled: false
+  slo:                          # Sloth (0.x)
+    # config: monitoring.slo
+    enabled: false
+
+alerting:
+  enabled: true
+  heartbeat: { enabled: true }
+  receiver:
+    # config: monitoring.alert_receiver
+    type: none
+    # config: monitoring.slack_channel
+    slackChannel: "#platform-alerts"
+
+policy:
+  kyverno:
+    # config: security.kyverno
+    mode: audit
+
+secrets:
+  secretManagerCsi:             # GKE add-on for apps; the same setting turns it on in layer 2
+    # config: security.secret_manager_addon
+    enabled: false
+
+ui:
+  # config: access.ui
+  exposure: iap
+
+apps:
+  # config: apps.namespaces
+  namespaces: []                # each needs gitops/apps/<namespace>/

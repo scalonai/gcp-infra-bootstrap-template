@@ -1,0 +1,30 @@
+# config-cluster: prod standalone.tfvars.example
+# Standalone mode only, from templates/cluster/standalone.tfvars.example. Copy to <key>.tfvars, next to this
+# file, and fill in parent and iac_principals: the rest comes from config.toml (foundation/scripts/configure.py).
+
+# config: location.region
+region = "us-central1"
+
+project = {
+  # config: projects.cluster
+  name = "prod-gke-0"
+  # config: projects.prefix
+  prefix = "example"
+  parent = "folders/123456789012" # or organizations/<id>
+  # config: organization.billing_account
+  billing_account = "000000-000000-000000"
+  iac_principals  = ["serviceAccount:ci-gke-platform@example-iac-0.iam.gserviceaccount.com"]
+}
+
+network = {
+  ranges = {
+    # config: network.nodes
+    nodes = "10.10.0.0/24"
+    # config: network.pods
+    pods = "10.20.0.0/18"
+    # config: network.services
+    services = "10.30.0.0/22"
+    # config: network.control_plane
+    control_plane = "172.16.0.0/28"
+  }
+}

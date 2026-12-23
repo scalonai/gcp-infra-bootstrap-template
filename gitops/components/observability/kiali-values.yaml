@@ -1,0 +1,23 @@
+# Kiali (optional, observability.kiali.enabled). Read-only mesh topology from VictoriaMetrics.
+# Exposed only through the edge with IAP (ui.exposure: iap); authentication is delegated to IAP.
+auth:
+  strategy: anonymous
+deployment:
+  view_only_mode: true
+  replicas: 1
+  # No chart NetworkPolicy: monitoring is in the ambient mesh, where it would block HBONE and probes
+  # (risk R3). The platform's network-policies app covers the namespace.
+  network_policy:
+    enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+external_services:
+  prometheus:
+    url: http://vmsingle-vmks.monitoring.svc.cluster.local:8428
+  grafana:
+    enabled: true
+    internal_url: http://vmks-grafana.monitoring.svc.cluster.local
+  tracing:
+    enabled: false # traces live in Cloud Trace
+istio_namespace: istio-system

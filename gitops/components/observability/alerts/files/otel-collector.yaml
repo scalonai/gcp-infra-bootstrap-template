@@ -1,0 +1,16 @@
+name: platform.tracing
+rules:
+  - alert: OtelCollectorExportFailing
+    expr: sum(rate(otelcol_exporter_send_failed_spans_total[5m])) > 0
+    for: 15m
+    labels: { severity: warning }
+    annotations:
+      summary: The OpenTelemetry collector fails to export spans to Cloud Trace
+      description: Check the collector logs and the roles/telemetry.tracesWriter binding of otel/otel-collector.
+  - alert: OtelCollectorQueueNearlyFull
+    expr: max(otelcol_exporter_queue_size / otelcol_exporter_queue_capacity) > 0.8
+    for: 10m
+    labels: { severity: warning }
+    annotations:
+      summary: The collector's sending queue is above 80%; spans will be dropped when it fills
+      runbook: docs/runbooks/toggles.md#tracing

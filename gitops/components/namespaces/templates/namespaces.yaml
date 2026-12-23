@@ -1,0 +1,29 @@
+{{- range .Values.namespaces }}
+{{- if not (has .psa (list "privileged" "baseline" "restricted")) }}
+{{- fail (printf "namespace %s: psa must be privileged, baseline or restricted" .name) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .name }}
+  labels:
+    pod-security.kubernetes.io/enforce: {{ .psa }}
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: {{ .psa }}
+    pod-security.kubernetes.io/audit: {{ .psa }}
+    platform.gke.io/managed: "true"
+    platform.gke.io/tier: {{ .tier | default "platform" }}
+    {{- if .ambient }}
+    istio.io/dataplane-mode: ambient
+    {{- else }}
+    istio.io/dataplane-mode: none
+    {{- end }}
+    {{- if .useWaypoint }}
+    istio.io/use-waypoint: waypoint
+    {{- end }}
+  annotations:
+    # Removing a namespace from the lists must never delete it (and the workloads in it): it is left in
+    # place, unlabelled by Argo CD, and has to be deleted by hand (docs/runbooks/toggles.md).
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+{{- end }}

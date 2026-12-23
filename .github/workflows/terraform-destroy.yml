@@ -1,0 +1,97 @@
+# Destroys one cluster's layer 2 and forgets its layer 3, whose resources all live in the cluster.
+# foundation/scripts/teardown.sh <key> starts it, after taking down what the cluster made outside Terraform
+# (the edge's load balancer, network endpoint groups) and the Backup for GKE backups, which the backup plan
+# cannot be deleted with. Started by hand only, from main, in the production environment, with the cluster's
+# name as confirmation. The foundation, the DNS zone, the other clusters and the GitHub settings stay:
+# terraform-deploy builds the cluster again.
+name: terraform-destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      cluster:
+        description: The cluster to destroy, as its cluster.name in config.toml
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  # renovate: datasource=github-releases depName=hashicorp/terraform extractVersion=^v(?<version>.+)$
+  TERRAFORM_VERSION: 1.17.3
+  TF: terraform
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  # The key of the cluster whose cluster.name the input gives.
+  confirm:
+    if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: key
+        env:
+          CONFIRMATION: ${{ inputs.cluster }}
+        run: |
+          settings="$(python3 foundation/scripts/configure.py --list)"
+          key="$(awk -F= -v name="${CONFIRMATION}" '
+            $1 ~ /^clusters\.[a-z0-9]+\.cluster\.name$/ && substr($0, length($1) + 2) == name {
+              split($1, part, "."); print part[2]
+            }' <<<"${settings}")"
+          if [[ -z "${key}" ]]; then
+            names="$(sed -n 's/^clusters\.[a-z0-9]*\.cluster\.name=//p' <<<"${settings}")"
+            echo "::error::no cluster named '${CONFIRMATION}' in config.toml; its clusters are: ${names//$'\n'/, }"
+            exit 1
+          fi
+          echo "key=${key}" >> "${GITHUB_OUTPUT}"
+
+  destroy:
+    needs: confirm
+    runs-on: ubuntu-latest
+    environment: production
+    # The group of terraform-deploy's apply of this cluster: a destroy never runs alongside a deploy.
+    concurrency:
+      group: terraform-${{ needs.confirm.outputs.key }}
+      cancel-in-progress: false
+    env:
+      CLUSTER: ${{ needs.confirm.outputs.key }} # the Makefile's too
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}
+      # The provider refuses to delete a cluster whose state has deletion_protection on, so an apply turns it
+      # off first. Not once the cluster is gone: the plan would then create it again.
+      - name: Lift deletion protection
+        run: |
+          make plan-2-cluster PLAN_ARGS="-target=module.cluster -var=deletion_protection=false"
+          if terraform -chdir=infra/envs/prod/2-cluster show -json "${CLUSTER}.tfplan" | python3 -c '
+          import json, sys
+          changes = json.load(sys.stdin).get("resource_changes", [])
+          sys.exit(any(change["change"]["actions"] == ["create"] for change in changes))'; then
+            make apply-2-cluster
+          else
+            echo "The cluster is gone already."
+          fi
+      - name: Destroy layer 2
+        run: make plan-2-cluster apply-2-cluster PLAN_ARGS="-destroy -var=deletion_protection=false"
+      # Layer 3's Helm releases and Secrets went with the cluster. Its state forgets them, so that the next
+      # deploy installs them in the new cluster.
+      - name: Forget layer 3
+        run: |
+          make init-3-bootstrap
+          terraform -chdir=infra/envs/prod/3-bootstrap state list |
+            xargs -r -d "\n" terraform -chdir=infra/envs/prod/3-bootstrap state rm

@@ -1,0 +1,24 @@
+# VictoriaMetrics operator (chart victoria-metrics-operator), in its own namespace (vm-operator, out of
+# the mesh) instead of the copy embedded in the k8s stack: the stack can then be pruned or upgraded
+# without taking the CRDs and the operator with it.
+# global.image.registry (set by the platform chart) also becomes VM_CONTAINERREGISTRY, which the operator
+# prepends to every image it deploys (vmsingle, vmagent, vmalert, alertmanager, config-reloader).
+replicaCount: 1
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+podDisruptionBudget:
+  enabled: false
+operator:
+  # Keep the Prometheus Operator converter on: Sloth (observability.slo) writes PrometheusRules, which the
+  # operator turns into VMRules. It only acts when the prometheus-operator CRDs are installed.
+  disable_prometheus_converter: false
+admissionWebhooks:
+  enabled: true
+  # The chart generates the webhook CA at render time; the platform chart tells Argo CD to ignore the
+  # TLS Secret data and caBundle so every render does not show a diff.
+  keepTLSSecret: true
+crds:
+  plain: false
+  cleanup:
+    enabled: false # never delete VM CRDs (and every VM object) when the Application is removed

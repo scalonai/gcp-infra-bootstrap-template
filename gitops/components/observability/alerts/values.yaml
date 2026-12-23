@@ -1,0 +1,10 @@
+# Rendered by gitops/platform/templates/observability.yaml; these defaults exist for local rendering only.
+istio: true
+argocd: true
+otelCollector: true
+ingress: true
+externalSecrets: true
+# Kubernetes minor versions the pinned Istio release supports (Istio support matrix). Bump with Istio.
+istioSupportedKubernetes:
+  min: "1.33"
+  max: "1.37"

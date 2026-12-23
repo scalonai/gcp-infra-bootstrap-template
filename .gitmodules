@@ -1,0 +1,8 @@
+# Google's Cloud Foundation Fabric at a release. Git pins the commit; `branch` names its tag, for people, Renovate
+# and foundation/scripts/fabric.sh. Untracked files are ignored: running a FAST stage leaves some there.
+[submodule "foundation/fabric"]
+	path = foundation/fabric
+	url = https://github.com/GoogleCloudPlatform/cloud-foundation-fabric.git
+	branch = v61.0.0
+	shallow = true
+	ignore = untracked

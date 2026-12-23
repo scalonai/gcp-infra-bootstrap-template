@@ -1,0 +1,5 @@
+# Istio base (CRDs and cluster roles). Registry and toggles are set by gitops/platform/templates/istio.yaml.
+defaultRevision: default
+base:
+  # CRDs are rendered as templates, so Argo CD upgrades them with the chart.
+  enableCRDTemplates: true

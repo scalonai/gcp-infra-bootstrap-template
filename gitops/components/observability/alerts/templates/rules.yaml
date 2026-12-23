@@ -1,0 +1,37 @@
+{{- $groups := list -}}
+{{- range $flag, $file := dict "istio" "files/istio.yaml" "ingress" "files/ingress.yaml" "argocd" "files/argocd.yaml" "otelCollector" "files/otel-collector.yaml" "externalSecrets" "files/external-secrets.yaml" -}}
+{{- if index $.Values $flag -}}
+{{- $groups = append $groups ($.Files.Get $file | fromYaml) -}}
+{{- end -}}
+{{- end -}}
+{{- if .Values.istio -}}
+{{- /* Kubernetes minors in [min, max], e.g. "33|34|35|36|37" (assumes the same major version). */ -}}
+{{- $min := index (splitList "." (toString .Values.istioSupportedKubernetes.min)) 1 | int -}}
+{{- $max := index (splitList "." (toString .Values.istioSupportedKubernetes.max)) 1 | int -}}
+{{- if gt $min $max }}{{ fail "istioSupportedKubernetes.min must not be greater than max" }}{{ end -}}
+{{- $minors := list -}}
+{{- range untilStep $min (add $max 1 | int) 1 -}}{{- $minors = append $minors (toString .) -}}{{- end -}}
+{{- $groups = append $groups (dict
+  "name" "platform.versions"
+  "rules" (list (dict
+    "alert" "KubernetesVersionUnsupportedByIstio"
+    "expr" (printf "count by (git_version) (kubernetes_build_info{job=\"kubelet\", git_version!~\"v1\\\\.(%s)\\\\..*\"}) > 0" (join "|" $minors))
+    "for" "1h"
+    "labels" (dict "severity" "warning")
+    "annotations" (dict
+      "summary" (printf "Nodes run a Kubernetes version outside Istio's supported range (1.%d-1.%d)" $min $max)
+      "description" "GKE auto-upgraded past what the pinned Istio release supports. Upgrade Istio, or extend the maintenance exclusion."
+      "runbook" "docs/runbooks/upgrades.md")))) -}}
+{{- end -}}
+{{- if $groups }}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: platform
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: platform
+spec:
+  groups:
+    {{- toYaml $groups | nindent 4 }}
+{{- end }}

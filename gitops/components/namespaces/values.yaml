@@ -1,0 +1,8 @@
+# Rendered by gitops/platform/templates/namespaces.yaml; these defaults exist for local rendering only.
+retainStorageClass: premium-rwo-retain
+namespaces: []
+# - name: apps-payments
+#   psa: restricted          # privileged | baseline | restricted
+#   ambient: true            # istio.io/dataplane-mode=ambient (false: none, outside the mesh)
+#   useWaypoint: false       # istio.io/use-waypoint=waypoint
+#   tier: apps               # platform | apps (apps get OTEL_* env injected by Kyverno)

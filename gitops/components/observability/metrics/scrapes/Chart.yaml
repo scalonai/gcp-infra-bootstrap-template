@@ -1,0 +1,5 @@
+apiVersion: v2
+name: scrapes
+description: VictoriaMetrics scrape objects for platform components the k8s stack does not cover (wave 2).
+type: application
+version: 0.1.0

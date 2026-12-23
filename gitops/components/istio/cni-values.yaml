@@ -1,0 +1,21 @@
+# istio-cni node agent, ambient profile on GKE (§6.5). excludeNamespaces (every managed namespace outside
+# the mesh, plus the GKE system namespaces) and global.hub are set by gitops/platform/templates/istio.yaml.
+profile: ambient
+global:
+  platform: gke
+  logAsJson: true
+# GKE's CNI binaries live in /home/kubernetes/bin. The chart only picks that path when Helm reports a
+# "-gke" Kubernetes version (not the case in CI renders), so it is explicit here. It must be set under
+# `cni:`: the gke platform profile sets cni.cniBinDir to "", and the chart copies cni.* over top-level
+# values after applying the profile, which silently resets a top-level cniBinDir to /opt/cni/bin.
+# tests/test_rendered.py checks the rendered hostPath.
+cni:
+  cniBinDir: /home/kubernetes/bin
+# global.platform=gke also renders the istio-cni-resource-quota ResourceQuota that lets this
+# system-node-critical DaemonSet run outside kube-system.
+resources:
+  requests:
+    cpu: 50m
+    memory: 100Mi
+  limits:
+    memory: 256Mi

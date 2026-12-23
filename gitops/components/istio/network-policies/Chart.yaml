@@ -1,0 +1,5 @@
+apiVersion: v2
+name: network-policies
+description: Default-deny ingress NetworkPolicies with the exceptions ambient mode, the edge and the control plane need (wave 2).
+type: application
+version: 0.1.0

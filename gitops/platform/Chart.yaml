@@ -1,0 +1,7 @@
+apiVersion: v2
+name: platform
+description: >-
+  Layer 4 app-of-apps. Renders one Argo CD Application per platform component, gated by the
+  toggles in values-<env>.yaml. Rendered by the root ApplicationSet created in layer 3.
+type: application
+version: 0.1.0

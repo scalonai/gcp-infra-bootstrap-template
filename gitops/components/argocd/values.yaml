@@ -1,0 +1,108 @@
+# Argo CD (chart argo-cd). Used twice with the same content:
+#   - layer 3 installs it once with helm_release (infra/envs/<env>/3-bootstrap), then ignores changes;
+#   - layer 4 adopts it with the "argocd" Application (gitops/platform/templates/argocd.yaml).
+# Image registry overrides are set by both callers (Artifact Registry remote repositories).
+
+global:
+  # Restricted Pod Security everywhere (the argocd namespace is PSA restricted).
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  # No chart NetworkPolicies (risk R3). They allow Argo CD's own ports, but in the ambient mesh traffic
+  # arrives on HBONE (15008) and kubelet probes come from 169.254.7.127, so they cut Argo CD off from
+  # itself. The platform's network-policies app covers this namespace with rules that allow for the mesh.
+  networkPolicy:
+    create: false
+
+configs:
+  params:
+    # Argo CD is outside the mesh (§3.3), so argocd-server keeps its own TLS (self-signed). The Istio
+    # ingress gateway re-encrypts to it when the UI is exposed (edge chart, DestinationRule).
+    server.insecure: false
+    # Keep reconciliation calm: Git is polled every 3 minutes (add a webhook to go faster).
+    timeout.reconciliation: 180s
+    controller.diff.server.side: true
+    # The repository's one submodule, foundation/fabric, is for layer 1: Argo CD would download it for nothing.
+    reposerver.enable.git.submodule: false
+  cm:
+    exec.enabled: false
+    statusbadge.enabled: false
+    # No SSO is configured by this repository (dex is off). The admin account is the break-glass login;
+    # its password is in the argocd-initial-admin-secret Secret. Disable it once SSO is in place.
+    admin.enabled: true
+    # Make parent Applications wait for child Applications to become healthy, so sync waves in
+    # gitops/platform are honoured (Argo CD removed the built-in Application health check in 1.8).
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+    # Kyverno reports are high-churn and never declared in Git.
+    resource.exclusions: |
+      - apiGroups: ["wgpolicyk8s.io", "reports.kyverno.io"]
+        kinds: ["*"]
+        clusters: ["*"]
+      - apiGroups: ["kyverno.io"]
+        kinds: ["AdmissionReport", "BackgroundScanReport", "ClusterAdmissionReport", "ClusterBackgroundScanReport", "UpdateRequest"]
+        clusters: ["*"]
+  rbac:
+    # Anyone who can log in can look; changes go through Git.
+    policy.default: role:readonly
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+controller:
+  replicas: 1
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  metrics:
+    enabled: true # scraped by a VMServiceScrape (gitops/components/observability/metrics/scrapes)
+
+server:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  metrics:
+    enabled: true
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+repoServer:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  metrics:
+    enabled: true
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+applicationSet:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+  metrics:
+    enabled: true
+
+redis:
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  metrics:
+    enabled: false

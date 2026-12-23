@@ -1,0 +1,23 @@
+# istiod, ambient profile on GKE (§6.5). The platform chart adds global.hub and meshConfig
+# (access logs and the OpenTelemetry extension provider) from values-<env>.yaml.
+profile: ambient
+global:
+  platform: gke
+  logAsJson: true
+autoscaleEnabled: true
+autoscaleMin: 2
+autoscaleMax: 5
+resources:
+  requests:
+    cpu: 250m
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+pdb:
+  minAvailable: 1
+meshConfig:
+  accessLogEncoding: JSON
+  # Traces go through the Telemetry API (mesh-config chart); this only sets the provider defaults.
+  enableTracing: true
+  defaultConfig:
+    holdApplicationUntilProxyStarts: true

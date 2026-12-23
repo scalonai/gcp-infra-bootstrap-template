@@ -1,0 +1,132 @@
+{{- /*
+Mesh guardrails (§6.7). Always Deny, whatever policy.kyverno.mode says: the mesh lists in Git are the
+only way to weaken mTLS. Break-glass: suspend the kyverno-policies Application and delete the policy.
+*/ -}}
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: mesh-restrict-peerauthentication
+  labels:
+    {{- include "policies.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: PeerAuthentications come from Git only
+    policies.kyverno.io/description: >-
+      Only the Argo CD application controller may create, change or delete PeerAuthentications.
+      The mesh default and its exceptions are declared in values-<env>.yaml (mesh.*).
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  evaluation:
+    background:
+      enabled: false # depends on the requesting identity
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [security.istio.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: [peerauthentications]
+  # Argo CD is the one identity allowed, so its requests skip the webhook: syncing the mesh settings
+  # never waits for Kyverno.
+  matchConditions:
+    - name: not-argocd
+      expression: >-
+        request.userInfo.username != {{ .Values.argocdController | toJson }}
+  validations:
+    - expression: >-
+        request.userInfo.username == {{ .Values.argocdController | toJson }}
+      messageExpression: >-
+        'PeerAuthentications are managed from Git (mesh.defaultMtls / mesh.meshPermissive in
+        gitops/platform/values-<env>.yaml); ' + request.userInfo.username + ' may not change them'
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: mesh-restrict-namespace-labels
+  labels:
+    {{- include "policies.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Mesh enrollment of namespaces comes from Git only
+    policies.kyverno.io/description: >-
+      Only the Argo CD application controller may add, change or remove the istio.io/dataplane-mode,
+      istio.io/use-waypoint and istio.io/rev labels of a namespace. Anyone else may create a namespace
+      enrolled in the mesh (istio.io/dataplane-mode=ambient), never one that opts out.
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [namespaces]
+  matchConditions:
+    - name: not-argocd
+      expression: >-
+        request.userInfo.username != {{ .Values.argocdController | toJson }}
+    - name: not-gke-managed
+      expression: >-
+        !{{ include "policies.isSystemNamespace" (list . "object.metadata.name") }}
+  variables:
+    - name: meshKeys
+      expression: "['istio.io/dataplane-mode', 'istio.io/use-waypoint', 'istio.io/rev']"
+    - name: newLabels
+      expression: "has(object.metadata.labels) ? object.metadata.labels : {}"
+    - name: oldLabels
+      expression: "oldObject != null && has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"
+  validations:
+    - expression: >-
+        request.operation != 'UPDATE' ||
+        variables.meshKeys.all(k,
+          (k in variables.newLabels) == (k in variables.oldLabels) &&
+          (!(k in variables.newLabels) || variables.newLabels[k] == variables.oldLabels[k]))
+      message: >-
+        Mesh labels (istio.io/dataplane-mode, istio.io/use-waypoint, istio.io/rev) are managed from Git:
+        namespaces and apps.namespaces decide membership, mesh.waypoints the waypoints (gitops/platform).
+    - expression: >-
+        request.operation != 'CREATE' ||
+        ((!('istio.io/dataplane-mode' in variables.newLabels) ||
+          variables.newLabels['istio.io/dataplane-mode'] == 'ambient') &&
+         !('istio.io/use-waypoint' in variables.newLabels) && !('istio.io/rev' in variables.newLabels))
+      message: >-
+        New namespaces may not opt out of the mesh themselves (istio.io/dataplane-mode=none) or pick a
+        waypoint or revision. Platform namespaces are created outside the mesh from Git (gitops/platform).
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: mesh-restrict-pod-opt-out
+  labels:
+    {{- include "policies.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Pods cannot leave the mesh on their own
+    policies.kyverno.io/description: >-
+      In namespaces enrolled in the ambient mesh, pods may not opt out with
+      istio.io/dataplane-mode=none or bypass inbound capture, which would accept plaintext despite STRICT.
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    namespaceSelector:
+      matchLabels:
+        istio.io/dataplane-mode: ambient
+  variables:
+    - name: labels
+      expression: "has(object.metadata.labels) ? object.metadata.labels : {}"
+  validations:
+    - expression: >-
+        !('istio.io/dataplane-mode' in variables.labels) ||
+        variables.labels['istio.io/dataplane-mode'] != 'none'
+      message: >-
+        Pods in mesh namespaces may not set istio.io/dataplane-mode=none; tenant namespaces stay in the
+        mesh (use mesh.meshPermissive in Git while onboarding plaintext callers).
+    - expression: >-
+        !('ambient.istio.io/bypass-inbound-capture' in (has(object.metadata.annotations) ? object.metadata.annotations : {}))
+      message: Pods in mesh namespaces may not bypass inbound capture (ambient.istio.io/bypass-inbound-capture).

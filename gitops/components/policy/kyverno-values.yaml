@@ -1,0 +1,38 @@
+# Kyverno 1.20 (chart kyverno). global.image.registry is set by gitops/platform/templates/kyverno.yaml
+# to the ghcr.io remote repository (reg.kyverno.io redirects to ghcr.io/kyverno).
+crds:
+  install: true
+# config.webhooks (the namespaces Kyverno never intercepts) is set by gitops/platform/templates/kyverno.yaml.
+admissionController:
+  replicas: 3
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  container:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 768Mi }
+backgroundController:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+cleanupController:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+reportsController:
+  replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }

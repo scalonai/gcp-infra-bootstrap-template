@@ -1,0 +1,7 @@
+apiVersion: v2
+name: edge
+description: >-
+  Edge path (wave 2): GKE Gateway (global external ALB, Certificate Manager, Cloud Armor, optional IAP)
+  in front of the Istio ingress gateway, which hands traffic to the mesh.
+type: application
+version: 0.1.0

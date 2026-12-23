@@ -1,0 +1,20 @@
+# Mesh-wide telemetry defaults. Tracing applies where Envoy runs (waypoints and gateways); ztunnel does
+# not emit spans. The sampling percentage follows observability.tracing (mode and samplePercent).
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: mesh-default
+  namespace: {{ .Values.istioNamespace }}
+spec:
+  tracing:
+    - providers:
+        - name: {{ .Values.tracing.provider }}
+      {{- if .Values.tracing.enabled }}
+      randomSamplingPercentage: {{ .Values.tracing.randomSamplingPercentage }}
+      {{- else }}
+      disableSpanReporting: true
+      {{- end }}
+  accessLogging:
+    - providers:
+        - name: envoy
+      disabled: {{ not .Values.accessLogs }}

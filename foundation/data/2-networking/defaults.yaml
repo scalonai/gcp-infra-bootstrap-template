@@ -1,0 +1,39 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Changed from the original in Google's Cloud Foundation Fabric v61.0.0:
+# fast/stages/2-networking/datasets/hub-and-spokes-peerings/defaults.yaml
+
+# yaml-language-server: $schema=../../fabric/fast/stages/2-networking/schemas/defaults.schema.json
+
+# One Shared VPC host for the prod environment (no hub): the GKE service project attaches to it in
+# 2-project-factory. Derived from FAST's hub-and-spokes-peerings dataset, trimmed to the prod spoke.
+context:
+  locations:
+    # config: location.region
+    primary: us-central1
+  iam_principals: {}
+projects:
+  defaults:
+    locations:
+      storage: $locations:primary
+vpcs:
+  defaults:
+    auto_create_subnetworks: false
+    delete_default_routes_on_create: true
+    mtu: 1500
+output_files:
+  # 2-project-factory reads this stage's outputs from here: same path as in 0-org-setup/defaults.yaml
+  local_path: ~/fast-config/gke-platform-bootstrap
+  storage_bucket: $storage_buckets:iac-0/iac-outputs

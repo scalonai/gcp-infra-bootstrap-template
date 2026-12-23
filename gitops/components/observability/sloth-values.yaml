@@ -1,0 +1,22 @@
+# Sloth (optional, observability.slo.enabled; 0.x). Generates SLO recording and alerting rules from
+# PrometheusServiceLevel objects; the VictoriaMetrics operator converts the resulting PrometheusRules.
+resources:
+  requests: { cpu: 25m, memory: 64Mi }
+  limits: { memory: 256Mi }
+commonPlugins:
+  enabled: false # the plugin sidecar clones from GitHub at runtime
+metrics:
+  enabled: false # would need a PodMonitor; Sloth's own metrics are not worth the extra objects
+# monitoring is PSA restricted.
+securityContext:
+  pod:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+    seccompProfile:
+      type: RuntimeDefault
+  container:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: [ALL]

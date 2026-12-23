@@ -1,0 +1,56 @@
+# config-cluster: prod project.yaml
+# yaml-language-server: $schema=../../../fabric/fast/stages/2-project-factory/schemas/project.schema.json
+
+# A cluster's (service) project, from templates/cluster/project.yaml.
+# config: projects.cluster
+name: prod-gke-0
+parent: $folder_ids:gke-platform/prod
+# Design §6.1, plus iap.googleapis.com so the ui.exposure: iap toggle never needs a Terraform run
+# (§7.4 rule 1). Keep in sync with infra/envs/prod/1-project/locals.tf (tests/test_foundation.py).
+services:
+  - artifactregistry.googleapis.com
+  - binaryauthorization.googleapis.com
+  - certificatemanager.googleapis.com
+  - cloudtrace.googleapis.com
+  - compute.googleapis.com
+  - container.googleapis.com
+  - dns.googleapis.com
+  - gkebackup.googleapis.com
+  - iamcredentials.googleapis.com
+  - iap.googleapis.com
+  - logging.googleapis.com
+  - monitoring.googleapis.com
+  - secretmanager.googleapis.com
+  - telemetry.googleapis.com
+# CI identities from 0-org-setup (cicd.yaml): apply manages everything layers 2 and 3 create,
+# including IAM bindings for workload identity; plan reads it, including Secret Manager versions
+# that the layer-2 plan refreshes.
+# This stage knows stage 0's accounts as iac-0/<name>, without the service_accounts/ prefix other stages use.
+iam_by_principals:
+  $iam_principals:iac-0/iac-gke-cicd-rw:
+    - roles/owner
+  $iam_principals:iac-0/iac-gke-cicd-ro:
+    - roles/viewer
+    - roles/iam.securityReviewer
+    - roles/secretmanager.secretAccessor
+shared_vpc_service_config:
+  host_project: $project_ids:net-prod-0
+  # GKE service agent: compute.networkUser and container.hostServiceAgentUser on the host project,
+  # plus compute.securityAdmin for load balancer firewall rules (the GKE Gateway controller included);
+  # Google APIs service agent: compute.networkUser.
+  service_iam_grants:
+    - $service_agents:container.googleapis.com
+  # layer 2 attaches the cluster to the host project's subnet
+  network_users:
+    - $iam_principals:iac-0/iac-gke-cicd-rw
+# The organization allows internal load balancers only (0-org-setup org-policies/compute.yaml). The edge is a
+# global external Application Load Balancer, created by the GKE Gateway class gke-l7-global-external-managed,
+# so this project also allows that one external type. A project policy replaces the organization's, hence
+# in:INTERNAL again (tests/test_foundation.py).
+org_policies:
+  compute.restrictLoadBalancerCreationForTypes:
+    rules:
+      - allow:
+          values:
+            - in:INTERNAL
+            - GLOBAL_EXTERNAL_MANAGED_HTTP_HTTPS

@@ -1,0 +1,15 @@
+# OpenTelemetry eBPF Instrumentation (OBI 1.0, chart opentelemetry-ebpf-instrumentation) in
+# monitoring-node (PSA privileged, out of the mesh). HTTP/gRPC RED metrics for every service without
+# code changes, exposed for Prometheus scraping on :9090 (VMPodScrape in the scrapes chart).
+# The OBI configuration (declarative config 1.0, extensions.obi 2.0: capture rules, tracing on/off,
+# sampler, collector endpoint) is rendered by gitops/platform/templates/observability.yaml.
+# Routes are not listed, so OBI groups URL paths heuristically to keep cardinality bounded.
+preset: application
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+tolerations:
+  - operator: Exists
+    effect: NoSchedule
+k8sCache:
+  replicas: 0 # one cache Deployment pays off on large clusters only

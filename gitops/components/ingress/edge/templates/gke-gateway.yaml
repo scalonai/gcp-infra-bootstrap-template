@@ -1,0 +1,65 @@
+{{- if not .Values.domain }}{{ fail "domain is required" }}{{ end }}
+{{- if not .Values.staticIpName }}{{ fail "staticIpName is required (output of infra/modules/edge)" }}{{ end }}
+{{- if not .Values.certMapName }}{{ fail "certMapName is required (output of infra/modules/edge)" }}{{ end }}
+# Global external Application Load Balancer. Certificates come from the Certificate Manager map
+# (apex + wildcard), the address from the reserved global IP; both are managed by Terraform.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: edge
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    networking.gke.io/certmap: {{ .Values.certMapName }}
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  addresses:
+    - type: NamedAddress
+      value: {{ .Values.staticIpName }}
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+# Application traffic: every host under the domain goes to the Istio ingress gateway, where HTTPRoutes
+# attached to the "ingress" Gateway pick the service.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: edge-to-mesh
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    - {{ .Values.domain | quote }}
+    - {{ printf "*.%s" .Values.domain | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ .Values.gatewayService }}
+          port: {{ include "edge.backendPort" . }}

@@ -1,0 +1,15 @@
+{{- /*
+Design §7.4 rule 2: disabling a component must never destroy its data. Platform PVCs (VictoriaMetrics)
+use this class: the same SSD persistent disk as GKE's premium-rwo, but the disk outlives its PVC.
+Released volumes are reclaimed by hand (docs/runbooks/toggles.md#turning-components-off).
+*/}}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: {{ .Values.retainStorageClass }}
+provisioner: pd.csi.storage.gke.io
+parameters:
+  type: pd-ssd
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

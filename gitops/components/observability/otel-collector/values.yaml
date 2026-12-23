@@ -1,0 +1,46 @@
+# Google-built OpenTelemetry Collector (chart opentelemetry-collector), the traces gateway:
+#   SDKs / Istio waypoints / OBI --OTLP--> otel-collector --OTLP/HTTP + googleclientauth--> Cloud Trace
+#   (telemetry.googleapis.com).
+# Image and the pipeline (alternateConfig, which replaces the chart's default configuration) are set by
+# gitops/platform/templates/observability.yaml from observability.tracing.*.
+# Identity: the otel/otel-collector KSA is granted roles/telemetry.tracesWriter directly (Workload
+# Identity Federation principal, infra/envs/<env>/2-cluster).
+mode: deployment
+fullnameOverride: otel-collector
+command:
+  name: otelcol-google
+serviceAccount:
+  create: true
+  name: otel-collector
+replicaCount: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+resources:
+  requests: { cpu: 100m, memory: 256Mi }
+  limits: { memory: 1Gi }
+ports:
+  otlp:
+    enabled: true
+  otlp-http:
+    enabled: true
+  jaeger-compact:
+    enabled: false
+  jaeger-thrift:
+    enabled: false
+  jaeger-grpc:
+    enabled: false
+  zipkin:
+    enabled: false
+  metrics:
+    enabled: true # internal telemetry, scraped by a VMServiceScrape
+service:
+  type: ClusterIP
+securityContext:
+  runAsNonRoot: true
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+  seccompProfile:
+    type: RuntimeDefault

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=../../../../fabric/fast/stages/2-networking/schemas/dns.schema.json
+
+# The platform's public zone, for edge.domain of config.toml. FAST names it after this file (platform-edge).
+# Every cluster is served from its own <key>.<edge.domain>, whose records layer 2 writes here: the edge's
+# address and the certificate's DNS authorization. The parent domain delegates to this zone once per
+# organization (foundation/scripts/setup-dns.sh prints the records to add at its DNS provider).
+project_id: $project_ids:net-prod-0
+description: GKE platform edge
+# config: edge.dns_name
+domain: infra.example.com.
+public:
+  # FAST's stage passes an empty dnssec_config when this is left out, which its DNS module refuses. Turning it on
+  # also takes a DS record at the parent domain's DNS provider.
+  dnssec_config:
+    state: "off"
+# Layer 2's records go with their clusters; teardown.sh --all removes the zone with whatever is left.
+force_destroy: true
+# The CI accounts of layers 2 and 3 (0-org-setup cicd.yaml). This stage's context has no principals, hence
+# the addresses.
+iam:
+  roles/dns.admin:
+    # config: projects.cicd_apply_member
+    - serviceAccount:iac-gke-cicd-rw@example-prod-iac-core-0.iam.gserviceaccount.com
+  roles/dns.reader:
+    # config: projects.cicd_plan_member
+    - serviceAccount:iac-gke-cicd-ro@example-prod-iac-core-0.iam.gserviceaccount.com

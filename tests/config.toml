@@ -1,0 +1,133 @@
+# The configuration the script tests run on (conftest.py, configured_repo), so that they pass whatever the
+# repository's own config.toml says. The tests name its values: change them together.
+
+# Every decision an administrator makes for this platform, in one file. Fill it in first, then run
+#
+#   foundation/scripts/bootstrap.sh
+#
+# which checks the values with foundation/scripts/configure.py, writes them into the files that use them,
+# commits and pushes the result, and applies it (docs/runbooks/bootstrap.md). In those files, the line
+# below a "# config: <setting>" comment comes from here: change it here, not there.
+# Passwords, tokens and keys never go in this file. They live in Secret Manager.
+#
+# "Permanent" settings cannot change once the resource exists: a new value means a new organization,
+# project, network or cluster.
+#
+# Several clusters can share the organization, each in its own project, network ranges and subdomain. Each
+# has a [clusters.<key>] table at the end of this file. The sections before it apply to every cluster, unless
+# a cluster's table sets its own value: [clusters.<key>.monitoring] tracing = "full", for example.
+
+[organization] # permanent
+# The domain verified in Cloud Identity or Google Workspace.
+domain = "globex.example"
+# ID and DIRECTORY_CUSTOMER_ID columns of `gcloud organizations list`.
+id = 210987654321
+customer_id = "C0aa1bb2c"
+# ACCOUNT_ID column of `gcloud billing accounts list`, run as the account that owns the billing.
+billing_account = "0A1B2C-3D4E5F-678901"
+# The group whose members administer the platform. Create it, and add yourself, before the first run.
+admin_group = "gcp-organization-admins@globex.example"
+
+[projects] # permanent
+# Project ids are <prefix>-<name>, unique across all of Google Cloud and at most 30 characters. A deleted
+# project keeps its id for good, so rebuilding after foundation/scripts/teardown.sh --all needs a new prefix.
+prefix = "globex" # at most 8 characters
+iac = "prod-iac-core-0"               # Terraform state and CI identities
+audit_logs = "prod-audit-logs-0"
+billing_export = "prod-billing-exp-0"
+network = "prod-net-spoke-0"          # the shared network
+# Each cluster's project is in its [clusters.<key>] table.
+
+[github]
+# This repository, <owner>/<name>. Only its workflows may deploy.
+repository = "globex-inc/gke-platform"
+# A private repository gets a read-only deploy key for Argo CD (foundation/scripts/setup-github.sh).
+private = true
+# false: deploys start only when someone starts them. true: every merge to main deploys, so first set up
+# branch protection or required reviewers, which GitHub does not offer private repositories on every plan.
+apply_on_merge = false
+
+[location] # permanent
+region = "us-central1" # the organization's primary region, and each cluster's unless its table sets one
+# "multi": nodes in three zones, survives the loss of one. "single": one zone, 40 to 60% cheaper.
+zones = "multi"
+zone = "us-central1-a" # used only when zones = "single"
+
+[edge]
+# The platform's domain, for the whole organization (foundation/scripts/setup-dns.sh delegates it once).
+# Each cluster is served at <key>.<domain> and its subdomains: argocd.prod.infra.globex.example, for example.
+domain = "infra.globex.example" # permanent
+# Web firewall: "preview" only logs what it would block, "enforce" blocks it.
+cloud_armor = "preview"
+
+[cluster]
+# Each cluster's name is in its [clusters.<key>] table.
+machine_type = "e2-standard-4" # 4 vCPUs or more: several agents run on every node
+min_nodes_per_zone = 1
+max_nodes_per_zone = 2
+# New projects may use 500 GB of SSD-backed disk and 24 E2 vCPUs per region. The largest size, plus one node
+# during upgrades, has to fit, or Google has to raise the project's quotas first.
+node_disk_gb = 50
+spot_nodes = false # cheaper, but Google can stop them at any time
+# true blocks deleting the cluster. Set to false, and deploy, before taking it down.
+deletion_protection = true
+
+[security]
+# Images from unapproved registries: "DRYRUN" only logs them, "ENFORCE" blocks them.
+binary_authorization = "DRYRUN"
+# Kubernetes policies: "audit" only reports violations, "enforce" blocks them. Mesh rules always enforce.
+kyverno = "audit"
+# Google's add-on that mounts Secret Manager secrets into application pods.
+secret_manager_addon = false
+
+[backup]
+enabled = true
+namespaces = ["monitoring"] # billed per namespace
+retain_days = 7
+
+[monitoring]
+metrics_retention = "30d"
+metrics_storage = "50Gi" # can grow later, never shrink
+# "off", "sampled" (trace_sample_percent of requests) or "full".
+tracing = "sampled"
+trace_sample_percent = 10
+# Where alerts go: "none", "slack", "pagerduty" or "webhook". The address or key goes in the
+# platform-alertmanager secret (docs/runbooks/toggles.md).
+alert_receiver = "none"
+slack_channel = "#platform-alerts" # used only with "slack"
+# Cloud Monitoring notification channel ids for the alert that the platform's address is down.
+uptime_channels = []
+kiali = false # service mesh console
+slo = false   # service level objectives (Sloth)
+
+[access]
+# Grafana, Argo CD and Kiali: "none" keeps them internal, "iap" serves them behind Google sign-in.
+ui = "iap"
+# Who may open each UI, e.g. ["group:argocd-users@globex.example"]. An empty list lets nobody in.
+argocd_members = ["user:operator@globex.example"]
+grafana_members = ["user:operator@globex.example"]
+kiali_members = ["user:operator@globex.example"] # Kiali only runs with monitoring.kiali = true
+
+[apps]
+# Application namespaces, e.g. ["apps-payments"]. Each also needs a folder in gitops/apps.
+namespaces = []
+
+# --- Clusters -------------------------------------------------------------------------------------------
+#
+# One table per cluster. The key, 1 to 10 lowercase letters and digits, names the cluster's subdomain, its
+# Terraform state, its subnet and its files (infra/envs/prod/clusters/<key>.tfvars,
+# gitops/platform/values-<key>.yaml, ...). foundation/scripts/configure.py creates those files when a table
+# appears, and deletes them when it goes: take the cluster down first (foundation/scripts/teardown.sh <key>).
+# A second cluster needs its own project, name and network ranges, which must not overlap any other
+# cluster's, nor any network you connect to.
+#
+# [clusters.staging]
+# project = "prod-gke-1"
+# cluster.name = "gke-staging"
+# network = { nodes = "10.11.0.0/24", pods = "10.20.64.0/18", services = "10.30.4.0/22", control_plane = "172.16.0.16/28" }
+
+[clusters.prod] # permanent
+project = "prod-gke-0"
+cluster.name = "gke-prod"
+# Private ranges: nodes, pods, services, and the control plane (always a /28).
+network = { nodes = "10.10.0.0/24", pods = "10.20.0.0/18", services = "10.30.0.0/22", control_plane = "172.16.0.0/28" }

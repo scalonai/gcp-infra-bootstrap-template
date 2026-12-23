@@ -1,0 +1,10 @@
+# Rendered by gitops/platform/templates/istio.yaml; these defaults exist for local rendering only.
+istioNamespace: istio-system
+defaultMtls: STRICT      # STRICT | PERMISSIVE
+meshPermissive: []       # tenant namespaces being onboarded: a PERMISSIVE PeerAuthentication each
+waypoints: []            # namespaces that get a waypoint (L7)
+accessLogs: false        # Envoy access logs (waypoints and gateways; ztunnel always logs connections)
+tracing:
+  enabled: true
+  provider: otel-tracing # meshConfig.extensionProviders name (istiod values)
+  randomSamplingPercentage: 10

@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=../../../../../fabric/fast/stages/2-networking/schemas/subnet.schema.json
+
+# A cluster's subnet, from templates/cluster/subnet.yaml (network plan: design §6.1). The subnet and secondary
+# range names are network.subnetwork, network.ip_range_pods and network.ip_range_services in the cluster's
+# infra/envs/prod/clusters/<key>.tfvars.
+# config: network.subnet
+name: CLUSTER-gke
+# config: location.region
+region: REGION
+# config: network.subnet_description
+description: GKE-SUBNET
+# config: network.nodes
+ip_cidr_range: 10.0.0.0/24 # up to ~250 nodes
+enable_private_access: true
+secondary_ip_ranges:
+  pods:
+    # config: network.pods
+    ip_cidr_range: 10.0.0.0/18 # 64 nodes x /24 at 110 pods per node
+  services:
+    # config: network.services
+    ip_cidr_range: 10.0.0.0/22 # ~1,000 Services

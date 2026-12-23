@@ -1,0 +1,156 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Pin bumps for charts, images, Terraform modules and providers, CI tools and actions (design \u00a78, \u00a711). CI renders the toggle matrix, runs kubeconform, tests and a layer-2 plan on every PR.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "timezone": "Etc/UTC",
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "prConcurrentLimit": 10,
+  "customManagers": [
+    {
+      "description": "Helm charts the platform deploys: the charts map in gitops/platform/values.yaml.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^gitops/platform/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repoURL: (?<registryUrl>\\S+)\\n\\s+chart: (?<depName>\\S+)\\n\\s+version: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ],
+      "datasourceTemplate": "helm"
+    },
+    {
+      "description": "Google-built OpenTelemetry Collector image (images.otelcolGoogle).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^gitops/platform/values\\.yaml$/"
+      ],
+      "matchStrings": [
+        "otelcolGoogle:\\n\\s+repository: (?<depName>\\S+)\\n\\s+tag: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "description": "Versions annotated with '# renovate: datasource=... depName=... [registryUrl=...] [extractVersion=...]' on the line above; extractVersion strips a tag prefix the value does not use (v1.2.3 -> 1.2.3).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/",
+        "/^\\.tflint\\.hcl$/",
+        "/^infra/.+\\.tf$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\n[^\\n]*?[=:]\\s*(?:optional\\(string,\\s*)?\"?(?<currentValue>[^\"\\s)]+)\"?"
+      ]
+    },
+    {
+      "description": "Cloud Foundation Fabric's release: the tag that .gitmodules names (the commit follows with make fabric-update).",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.gitmodules$/"
+      ],
+      "matchStrings": [
+        "branch = (?<currentValue>v\\d+\\.\\d+\\.\\d+)\\n"
+      ],
+      "depNameTemplate": "GoogleCloudPlatform/cloud-foundation-fabric",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "The six Istio charts move in lockstep. Check istioSupportedKubernetes and the ambient upgrade guide (docs/runbooks/upgrades.md#istio).",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchRegistryUrls": [
+        "https://blob.istio.io/istio-release/charts"
+      ],
+      "groupName": "istio",
+      "prBodyNotes": [
+        "Update `istioSupportedKubernetes` in gitops/platform/values.yaml and follow docs/runbooks/upgrades.md#istio."
+      ]
+    },
+    {
+      "description": "VictoriaMetrics operator and stack are 0.x: treat every bump as potentially breaking (\u00a711).",
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "victoria-metrics-operator",
+        "victoria-metrics-k8s-stack"
+      ],
+      "groupName": "victoriametrics",
+      "prBodyNotes": [
+        "0.x release: read the changelog for CRD changes and test in a sandbox first (docs/runbooks/upgrades.md#victoriametrics)."
+      ]
+    },
+    {
+      "description": "OpenTelemetry charts and the collector image.",
+      "matchPackageNames": [
+        "opentelemetry-collector",
+        "opentelemetry-ebpf-instrumentation",
+        "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google"
+      ],
+      "groupName": "opentelemetry",
+      "prBodyNotes": [
+        "Check the collector changelog for deprecated components (docs/runbooks/upgrades.md#opentelemetry)."
+      ]
+    },
+    {
+      "description": "Argo CD: platform pin and layer-3 bootstrap defaults together.",
+      "matchPackageNames": [
+        "argo-cd",
+        "argocd-apps"
+      ],
+      "groupName": "argo-cd",
+      "prBodyNotes": [
+        "Read the Argo CD upgrade notes for every minor (docs/runbooks/upgrades.md#argo-cd)."
+      ]
+    },
+    {
+      "description": "Google providers move together; Fabric and CFT constrain them (design R15).",
+      "matchManagers": [
+        "terraform"
+      ],
+      "matchDepTypes": [
+        "provider",
+        "required_provider"
+      ],
+      "matchPackageNames": [
+        "hashicorp/google",
+        "hashicorp/google-beta"
+      ],
+      "groupName": "terraform google providers"
+    },
+    {
+      "description": "Fabric upgrades change organization-level resources: open only on approval, then move the submodule on the branch (make fabric-update).",
+      "matchPackageNames": [
+        "GoogleCloudPlatform/cloud-foundation-fabric"
+      ],
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "Run `make fabric-update` on this branch, then review the plans of every FAST stage with the org admin (docs/runbooks/upgrades.md#fast--fabric)."
+      ]
+    },
+    {
+      "description": "CI tooling: group minor and patch bumps of actions and tools.",
+      "matchManagers": [
+        "github-actions",
+        "pip_requirements"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "ci tooling"
+    }
+  ]
+}

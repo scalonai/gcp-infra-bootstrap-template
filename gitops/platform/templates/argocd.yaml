@@ -1,0 +1,22 @@
+{{- if .Values.components.argocd.enabled -}}
+{{- /*
+Wave -1: Argo CD manages itself. Same chart, release name and namespace as the layer-3 helm_release,
+so this Application adopts the bootstrap install (§6.3 step 5). The image overrides below must match
+infra/envs/<env>/3-bootstrap/main.tf (argocd_image_overrides).
+*/ -}}
+{{- $values := dict
+  "global" (dict "image" (dict "repository" (printf "%s/argoproj/argocd" (include "platform.registry" (list $ "quay-io")))))
+  "redis" (dict "image" (dict "repository" (printf "%s/library/redis" (include "platform.registry" (list $ "docker-io")))))
+-}}
+{{- if eq .Values.ui.exposure "iap" -}}
+{{- $_ := set $values "configs" (dict "cm" (dict "url" (printf "https://argocd.%s" .Values.edge.domain))) -}}
+{{- end -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "argocd"
+  "namespace" .Values.argocd.namespace
+  "wave" -1
+  "chart" .Values.charts.argocd
+  "valueFiles" (list "gitops/components/argocd/values.yaml")
+  "values" $values
+)) }}
+{{- end }}

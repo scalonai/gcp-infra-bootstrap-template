@@ -1,0 +1,47 @@
+{{- $services := list .Values.gatewayService -}}
+{{- if .Values.ui.iap }}{{ $services = append $services .Values.ui.serviceName }}{{ end -}}
+{{- range $services }}
+---
+# Health checks target the gateway's readiness endpoint, not the TLS listener.
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: {{ . }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  default:
+    checkIntervalSec: 10
+    timeoutSec: 5
+    healthyThreshold: 1
+    unhealthyThreshold: 3
+    config:
+      type: HTTP
+      httpHealthCheck:
+        port: 15021
+        requestPath: /healthz/ready
+  targetRef:
+    group: ""
+    kind: Service
+    name: {{ . }}
+{{- end }}
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: {{ .Values.gatewayService }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  default:
+    {{- with .Values.cloudArmorPolicyName }}
+    securityPolicy: {{ . }}
+    {{- end }}
+    timeoutSec: 60
+    connectionDraining:
+      drainingTimeoutSec: 30
+    logging:
+      enabled: true
+      sampleRate: {{ .Values.logSampleRate }}
+  targetRef:
+    group: ""
+    kind: Service
+    name: {{ .Values.gatewayService }}

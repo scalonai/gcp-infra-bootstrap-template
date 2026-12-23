@@ -1,0 +1,11 @@
+# ztunnel node proxy (ambient data plane). global.hub/hub are set by gitops/platform/templates/istio.yaml.
+profile: ambient
+global:
+  platform: gke
+logAsJson: true
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi

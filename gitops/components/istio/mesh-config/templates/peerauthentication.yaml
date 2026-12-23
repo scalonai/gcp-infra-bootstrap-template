@@ -1,0 +1,26 @@
+{{- if not (has .Values.defaultMtls (list "STRICT" "PERMISSIVE")) }}
+{{- fail (printf "defaultMtls must be STRICT or PERMISSIVE, got %q" .Values.defaultMtls) }}
+{{- end }}
+# Mesh-wide default (§6.5). Only the Argo CD controller may change PeerAuthentications (Kyverno guardrail).
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ .Values.istioNamespace }}
+spec:
+  mtls:
+    mode: {{ .Values.defaultMtls }}
+{{- if eq .Values.defaultMtls "STRICT" }}
+{{- range .Values.meshPermissive }}
+---
+# mesh.meshPermissive: in the mesh, but plaintext is still accepted while a tenant namespace is onboarded.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: {{ . }}
+spec:
+  mtls:
+    mode: PERMISSIVE
+{{- end }}
+{{- end }}

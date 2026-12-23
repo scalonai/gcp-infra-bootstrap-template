@@ -1,0 +1,54 @@
+# Istio ingress gateway (istio/gateway chart, release istio-ingressgateway in istio-ingress).
+# The global external ALB (GKE Gateway "edge") sends traffic to this Service through NEGs, so it stays
+# ClusterIP. The proxy is injected by istiod (inject.istio.io/templates: gateway) and configured by the
+# Istio Gateway API Gateway "ingress" (edge chart), which points at this Service by hostname.
+service:
+  type: ClusterIP
+  ports:
+    - name: status-port
+      port: 15021
+      targetPort: 15021
+      protocol: TCP
+    - name: http2
+      port: 80
+      targetPort: 80
+      protocol: TCP
+      appProtocol: HTTP
+    - name: https
+      port: 443
+      targetPort: 443
+      protocol: TCP
+      # The load balancer re-encrypts to the gateway (certificate from Secret Manager via ESO).
+      appProtocol: HTTPS
+    # Platform UI listener (edge chart, ui.exposure: iap). Istio binds only ports this Service declares;
+    # the load balancer reaches them through the IAP backend service alone.
+    - name: http-ui
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+      appProtocol: HTTP
+    - name: https-ui
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+      appProtocol: HTTPS
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+podDisruptionBudget:
+  minAvailable: 1
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels:
+        istio: ingressgateway

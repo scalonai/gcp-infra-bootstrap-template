@@ -1,0 +1,154 @@
+{{- define "scrapes.meta" -}}
+labels:
+  app.kubernetes.io/part-of: platform
+{{- end -}}
+{{- $limit := .Values.sampleLimit | int }}
+{{- if .Values.ztunnel }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: ztunnel
+  namespace: istio-system
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app: ztunnel
+  podMetricsEndpoints:
+    - port: ztunnel-stats
+      path: /stats/prometheus
+{{- end }}
+{{- if .Values.istio }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: istiod
+  namespace: istio-system
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app: istiod
+  endpoints:
+    - port: http-monitoring
+{{- end }}
+{{- if .Values.ingress }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: istio-ingressgateway
+  namespace: istio-ingress
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      istio: ingressgateway
+  podMetricsEndpoints:
+    - port: metrics # 15020: merged Envoy + agent metrics
+      path: /stats/prometheus
+{{- end }}
+{{- range .Values.waypoints }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: waypoint
+  namespace: {{ . }}
+  {{- include "scrapes.meta" $ | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: waypoint
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+{{- end }}
+{{- if .Values.argocd }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: argocd
+  namespace: argocd
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [argocd-metrics, argocd-server-metrics, argocd-repo-server-metrics, argocd-applicationset-controller-metrics]
+  endpoints:
+    - port: http-metrics
+{{- end }}
+{{- if .Values.kyverno }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: kyverno
+  namespace: kyverno
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: kyverno
+  endpoints:
+    - port: metrics-port
+{{- end }}
+{{- if .Values.externalSecrets }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: external-secrets
+  namespace: external-secrets
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: external-secrets
+  endpoints:
+    - port: metrics
+{{- end }}
+{{- if .Values.otelCollector }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: otel-collector
+  namespace: otel
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-collector
+  endpoints:
+    - port: metrics
+{{- end }}
+{{- if .Values.obi }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMPodScrape
+metadata:
+  name: obi
+  namespace: monitoring-node
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: opentelemetry-ebpf-instrumentation
+  podMetricsEndpoints:
+    - port: metrics
+{{- end }}

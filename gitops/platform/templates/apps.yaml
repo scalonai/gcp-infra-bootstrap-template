@@ -1,0 +1,49 @@
+{{- if and .Values.components.apps.enabled .Values.apps.namespaces -}}
+{{- /*
+Wave 3: team workloads. One Application per entry in apps.namespaces, from gitops/apps/<namespace>/,
+in the restricted "apps" AppProject. The namespace itself is created in wave -2 by the namespaces app.
+*/ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: apps
+  namespace: {{ .Values.argocd.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          {{- range .Values.apps.namespaces }}
+          - namespace: {{ . }}
+          {{- end }}
+  template:
+    metadata:
+      name: "{{ "{{" }} .namespace {{ "}}" }}"
+      labels:
+        app.kubernetes.io/part-of: apps
+    spec:
+      project: apps
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ "{{" }} .namespace {{ "}}" }}"
+      source:
+        repoURL: {{ .Values.gitops.repoURL }}
+        targetRevision: {{ .Values.gitops.targetRevision }}
+        path: "gitops/apps/{{ "{{" }} .namespace {{ "}}" }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true
+          - CreateNamespace=false
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m
+{{- end }}

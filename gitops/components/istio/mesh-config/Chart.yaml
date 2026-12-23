@@ -1,0 +1,5 @@
+apiVersion: v2
+name: mesh-config
+description: Mesh-wide mTLS, onboarding exceptions (mesh.meshPermissive), Telemetry and waypoints, rendered from the mesh toggles (wave 2).
+type: application
+version: 0.1.0

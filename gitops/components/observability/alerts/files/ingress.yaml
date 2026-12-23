@@ -1,0 +1,19 @@
+name: platform.ingress
+rules:
+  - alert: IngressGatewayHighErrorRate
+    expr: |
+      sum(rate(istio_requests_total{reporter="source", source_workload="istio-ingressgateway", response_code=~"5.."}[5m]))
+        /
+      sum(rate(istio_requests_total{reporter="source", source_workload="istio-ingressgateway"}[5m])) > 0.05
+    for: 10m
+    labels: { severity: warning }
+    annotations:
+      summary: More than 5% of requests through the Istio ingress gateway fail with 5xx
+      runbook: docs/runbooks/edge.md
+  - alert: IngressGatewayDown
+    expr: kube_deployment_status_replicas_available{namespace="istio-ingress", deployment="istio-ingressgateway"} < 1
+    for: 5m
+    labels: { severity: critical }
+    annotations:
+      summary: No Istio ingress gateway replica is available; the edge returns 502/503
+      runbook: docs/runbooks/edge.md

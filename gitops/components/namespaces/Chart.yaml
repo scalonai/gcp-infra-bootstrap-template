@@ -1,0 +1,5 @@
+apiVersion: v2
+name: namespaces
+description: Cluster baseline (wave -2) - platform and application namespaces with Pod Security levels and ambient mesh enrollment, and the Retain storage class for platform data.
+type: application
+version: 0.1.0

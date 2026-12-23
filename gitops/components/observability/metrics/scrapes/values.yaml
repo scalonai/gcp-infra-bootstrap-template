@@ -1,0 +1,37 @@
+# Rendered by gitops/platform/templates/observability.yaml; these defaults exist for local rendering only.
+ztunnel: true          # L4 metrics (observability.apiMetrics.ztunnel)
+obi: true              # HTTP/gRPC RED metrics (observability.apiMetrics.obi)
+istio: true            # istiod
+ingress: true          # Istio ingress gateway
+waypoints: []          # namespaces with a waypoint (L7 metrics)
+argocd: true
+kyverno: true
+externalSecrets: true
+otelCollector: true
+sampleLimit: 20000
+# The scraper for tenant workloads. The platform chart sets its namespace, namespace selectors, scrape
+# settings and remote write. The security settings are those of the vmks components (PSA restricted): the
+# operator takes every pod and container setting from securityContext, so it must be complete
+# (gitops/components/observability/metrics/values.yaml).
+tenantAgent:
+  namespace: monitoring-mesh
+  spec:
+    selectAllByDefault: false
+    useStrictSecurity: true
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+      fsGroup: 65534
+      seccompProfile:
+        type: RuntimeDefault
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+    remoteWrite:
+      - url: http://vmsingle-vmks.monitoring.svc.cluster.local:8428/api/v1/write

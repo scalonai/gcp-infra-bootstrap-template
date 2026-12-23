@@ -1,0 +1,21 @@
+# Rendered by gitops/platform/templates/network-policies.yaml; these defaults exist for local rendering only.
+namespaces: []
+# - name: apps-payments
+#   ambient: true       # in the mesh: allow HBONE (15008) and the ztunnel probe SNAT address
+nodeCidrs: []            # node subnet: host-network OBI sends OTLP from here
+controlPlaneCidr: ""     # private-cluster control plane (webhooks); konnectivity-agent is allowed too
+metricsPorts: []         # ports the monitoring namespace may scrape on out-of-mesh pods
+ingressNamespace: istio-ingress
+otlp:                    # the collector's namespace (empty: no rule) and its OTLP ports
+  namespace: ""
+  ports: [4317, 4318]
+tenantMetrics:           # VictoriaMetrics' namespace (empty: no rule), the tenant scraper's, the write port
+  namespace: ""
+  from: ""
+  ports: []
+uiBackends: []           # {namespace, port}: platform UI pods the ingress gateway reaches (IAP)
+# Google Front End and health-check ranges that reach the Istio ingress gateway pods directly (NEGs).
+googleFrontEndCidrs: ["35.191.0.0/16", "130.211.0.0/22"]
+# Gateway pods bind 80/443 (unprivileged port sysctl), and 8080/8443 for the platform UIs (IAP backend only).
+ingressGatewayPorts: [80, 443, 8080, 8443, 15021]
+istiodPorts: [15010, 15012, 15014, 15017]

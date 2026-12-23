@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dashboards
+description: Platform Grafana dashboards shipped as ConfigMaps for the Grafana sidecar (wave 2).
+type: application
+version: 0.1.0

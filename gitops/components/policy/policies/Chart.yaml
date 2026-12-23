@@ -1,0 +1,7 @@
+apiVersion: v2
+name: kyverno-policies
+description: >-
+  Platform policies (wave 1) on Kyverno's CEL policy types (policies.kyverno.io/v1). Mesh guardrails
+  always deny; general policies follow policy.kyverno.mode; OTEL_* env injection for application pods.
+type: application
+version: 0.1.0

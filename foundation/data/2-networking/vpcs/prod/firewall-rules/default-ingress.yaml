@@ -1,0 +1,49 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Changed from the original in Google's Cloud Foundation Fabric v61.0.0:
+# fast/stages/2-networking/datasets/hub-and-spokes-peerings/vpcs/prod/firewall-rules/default-ingress.yaml
+
+# yaml-language-server: $schema=../../../../../fabric/fast/stages/2-networking/schemas/firewall-rules.schema.json
+
+# Same rules as infra/envs/prod/1-project (standalone mode). GKE adds its own rules for nodes (its service
+# agent holds roles/compute.securityAdmin on this project), but none for the Gateway's backends: the
+# load balancer reaches the gateway pods only on the ports allowed below.
+ingress:
+  ingress-default-prod-deny:
+    description: Deny and log any unmatched ingress traffic.
+    deny: true
+    priority: 65535
+    enable_logging:
+      include_metadata: false
+  prod-0-allow-gke-control-plane-webhooks:
+    description: >-
+      Private control plane to admission webhooks on nodes: istiod 15017, Kyverno and the VictoriaMetrics operator 9443, External Secrets 10250,
+      common 8443 webhooks.
+    # Every cluster's control plane range.
+    # config: network.control_plane_ranges
+    source_ranges: ["172.16.0.0/28"]
+    rules:
+      - protocol: tcp
+        ports: [8443, 9443, 10250, 15017]
+  prod-0-allow-google-lb-to-gateway:
+    description: >-
+      Google front ends to the Istio ingress gateway pods (container-native load balancing):
+      tenant traffic on 80/443, platform UIs behind IAP on 8080/8443, health checks on 15021.
+    source_ranges:
+      - 35.191.0.0/16
+      - 130.211.0.0/22
+    rules:
+      - protocol: tcp
+        ports: [80, 443, 8080, 8443, 15021]

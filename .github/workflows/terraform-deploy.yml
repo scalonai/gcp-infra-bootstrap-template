@@ -1,0 +1,136 @@
+# Layers 2 and 3 of every cluster in config.toml, through workload identity federation (FAST 0-org-setup
+# cicd.yaml, foundation/README.md):
+# - pull requests: plan each cluster's layer 2 with the read-only identity, shown in the job summary;
+# - main: plan and apply layer 2, then layer 3, with the apply identity in the `production` environment, when
+#   someone starts this workflow: for the cluster it names (its key in config.toml), or for all of them.
+#   Merges apply too once the repository variable GCP_APPLY_ON_MERGE is "true": set it only where something
+#   else gates them (required reviewers on the environment, or branch protection), which GitHub does not
+#   offer private repositories on every plan.
+# Layer 3 is not planned on pull requests: refreshing its Kubernetes secrets needs more than read access.
+# Jobs are skipped until the repository variables below exist (foundation/scripts/setup-github.sh sets them):
+#   GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_PLAN_SERVICE_ACCOUNT, GCP_APPLY_SERVICE_ACCOUNT
+name: terraform-deploy
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - gitops/platform/values.yaml # 3-bootstrap installs the Argo CD chart pinned there
+      - gitops/components/argocd/values.yaml
+      - Makefile
+      - .github/workflows/terraform-deploy.yml
+  push:
+    branches: [main]
+    paths:
+      - infra/**
+      - gitops/platform/values.yaml # 3-bootstrap installs the Argo CD chart pinned there
+      - gitops/components/argocd/values.yaml
+      - Makefile
+      - .github/workflows/terraform-deploy.yml
+  workflow_dispatch:
+    inputs:
+      cluster:
+        description: The cluster to deploy, as its key in config.toml (empty for every cluster)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  # renovate: datasource=github-releases depName=hashicorp/terraform extractVersion=^v(?<version>.+)$
+  TERRAFORM_VERSION: 1.17.3
+  TF: terraform
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  clusters:
+    if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    outputs:
+      keys: ${{ steps.list.outputs.keys }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: list
+        env:
+          CLUSTER: ${{ inputs.cluster }}
+        run: |
+          keys="$(python3 foundation/scripts/configure.py --clusters)"
+          if [[ -n "${CLUSTER}" ]]; then
+            if ! grep -qxF -- "${CLUSTER}" <<<"${keys}"; then
+              echo "::error::no cluster '${CLUSTER}' in config.toml; its clusters are: ${keys//$'\n'/, }"
+              exit 1
+            fi
+            keys="${CLUSTER}"
+          fi
+          echo "keys=$(python3 -c 'import json, sys; print(json.dumps(sys.stdin.read().split()))' <<<"${keys}")" >> "${GITHUB_OUTPUT}"
+
+  plan:
+    if: github.event_name == 'pull_request' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+    needs: clusters
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: ${{ fromJSON(needs.clusters.outputs.keys) }}
+    env:
+      CLUSTER: ${{ matrix.cluster }} # the Makefile's too
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PLAN_SERVICE_ACCOUNT }}
+      # The read-only identity can read state but not write the lock object.
+      - run: make plan-2-cluster PLAN_ARGS=-lock=false
+      - name: Plan summary
+        run: |
+          {
+            echo "### 2-cluster plan of ${CLUSTER}"
+            echo '```'
+            terraform -chdir=infra/envs/prod/2-cluster show -no-color "${CLUSTER}.tfplan" | tail -c 900000
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  apply:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && vars.GCP_APPLY_ON_MERGE == 'true'))
+    needs: clusters
+    runs-on: ubuntu-latest
+    environment: production
+    strategy:
+      fail-fast: false
+      matrix:
+        cluster: ${{ fromJSON(needs.clusters.outputs.keys) }}
+    env:
+      CLUSTER: ${{ matrix.cluster }} # the Makefile's too
+    # One run at a time per cluster, shared with terraform-destroy: never two applies to one state.
+    concurrency:
+      group: terraform-${{ matrix.cluster }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_APPLY_SERVICE_ACCOUNT }}
+      - run: make plan-2-cluster apply-2-cluster
+      - run: make plan-3-bootstrap apply-3-bootstrap

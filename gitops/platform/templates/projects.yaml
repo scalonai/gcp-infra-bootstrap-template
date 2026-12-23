@@ -1,0 +1,50 @@
+{{- include "platform.validate" . -}}
+{{- $gitRepo := .Values.gitops.repoURL -}}
+# Platform components: full access. Only the platform chart creates Applications in this project.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: {{ .Values.argocd.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  description: Platform components rendered by gitops/platform
+  sourceRepos: ["*"]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+---
+# Team workloads: their own apps-* namespaces only, no cluster-scoped resources, and no objects that
+# could weaken the mesh (PeerAuthentication) or the edge (Gateway). Namespaces come from apps.namespaces.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: {{ .Values.argocd.namespace }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
+spec:
+  description: Team workloads (gitops/apps)
+  sourceRepos:
+    - {{ required "gitops.repoURL is injected by the root ApplicationSet" $gitRepo | quote }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "apps-*"
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: security.istio.io
+      kind: PeerAuthentication
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+    {{- if not .Values.secrets.secretManagerCsi.enabled }}
+    - group: secrets-store.csi.x-k8s.io
+      kind: SecretProviderClass
+    {{- end }}

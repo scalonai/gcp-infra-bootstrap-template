@@ -1,0 +1,80 @@
+{{- if .Values.components.istio.enabled -}}
+{{- /* Istio ambient (§6.5): base (wave -1), then istiod, istio-cni and ztunnel (wave 0). */ -}}
+{{- $hub := printf "%s/istio" (include "platform.registry" (list $ "docker-io")) -}}
+{{- $t := .Values.observability.tracing -}}
+
+{{- $istiodValues := dict
+  "global" (dict "hub" $hub)
+  "meshConfig" (dict
+    "accessLogFile" (ternary "/dev/stdout" "" .Values.mesh.accessLogs)
+    "extensionProviders" (list (dict
+      "name" "otel-tracing"
+      "opentelemetry" (dict "service" (include "platform.otelCollector.host" .) "port" 4317))))
+-}}
+
+{{- $cniValues := dict
+  "global" (dict "hub" $hub)
+  "excludeNamespaces" (include "platform.cniExcludeNamespaces" . | fromJsonArray)
+-}}
+
+{{- $ztunnelValues := dict "hub" $hub "global" (dict "hub" $hub) -}}
+
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "istio-base"
+  "component" "istio"
+  "namespace" "istio-system"
+  "wave" -1
+  "chart" .Values.charts.istioBase
+  "valueFiles" (list "gitops/components/istio/base-values.yaml")
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "istiod"
+  "component" "istio"
+  "namespace" "istio-system"
+  "wave" 0
+  "chart" .Values.charts.istiod
+  "valueFiles" (list "gitops/components/istio/istiod-values.yaml")
+  "values" $istiodValues
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "istio-cni"
+  "component" "istio"
+  "namespace" "istio-system"
+  "wave" 0
+  "chart" .Values.charts.istioCni
+  "valueFiles" (list "gitops/components/istio/cni-values.yaml")
+  "values" $cniValues
+)) }}
+---
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "ztunnel"
+  "component" "istio"
+  "namespace" "istio-system"
+  "wave" 0
+  "chart" .Values.charts.ztunnel
+  "valueFiles" (list "gitops/components/istio/ztunnel-values.yaml")
+  "values" $ztunnelValues
+)) }}
+---
+{{- /* Wave 2: PeerAuthentications, Telemetry and waypoints rendered from the mesh lists. */ -}}
+{{- $meshValues := dict
+  "defaultMtls" .Values.mesh.defaultMtls
+  "meshPermissive" .Values.mesh.meshPermissive
+  "waypoints" .Values.mesh.waypoints
+  "accessLogs" .Values.mesh.accessLogs
+  "tracing" (dict
+    "enabled" (ne $t.mode "off")
+    "provider" "otel-tracing"
+    "randomSamplingPercentage" (include "platform.tracing.istioPercent" . | float64))
+-}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "mesh-config"
+  "component" "istio"
+  "namespace" "istio-system"
+  "wave" 2
+  "path" "gitops/components/istio/mesh-config"
+  "values" $meshValues
+)) }}
+{{- end }}

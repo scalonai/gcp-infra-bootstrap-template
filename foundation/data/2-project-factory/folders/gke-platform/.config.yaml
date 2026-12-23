@@ -1,0 +1,4 @@
+# yaml-language-server: $schema=../../../../fabric/fast/stages/2-project-factory/schemas/folder.schema.json
+
+name: GKE Platform
+parent: $folder_ids:teams

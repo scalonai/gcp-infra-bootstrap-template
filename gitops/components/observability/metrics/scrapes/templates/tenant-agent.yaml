@@ -1,0 +1,14 @@
+{{- /*
+The scraper for tenant workloads (§3.3). Tenant pods accept only mTLS, so this VMAgent runs in the mesh (its
+namespace is the one platform namespace enrolled) and reads only namespaces in the mesh. The platform
+scraper (vmks, in monitoring) reads everything else from outside the mesh. Both write to the same
+VictoriaMetrics; the operator rewrites the image registry, as for vmks.
+*/ -}}
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAgent
+metadata:
+  name: tenants
+  namespace: {{ .Values.tenantAgent.namespace }}
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  {{- toYaml .Values.tenantAgent.spec | nindent 2 }}

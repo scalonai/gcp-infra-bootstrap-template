@@ -1,0 +1,195 @@
+{{- $root := . }}
+{{- range .Values.namespaces }}
+{{- $ns := .name }}
+---
+# Everything not allowed below is dropped (Dataplane V2). Egress is not restricted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+# Admission webhooks and the API server proxy: the control plane reaches pods from its private range,
+# or through konnectivity-agent in kube-system.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-control-plane
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- with $root.Values.controlPlaneCidr }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: konnectivity-agent
+{{- if .ambient }}
+---
+# Ambient: peers arrive over HBONE on 15008 (mTLS between ztunnels); kubelet probes are SNATed by
+# istio-cni to 169.254.7.127.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ambient
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 15008
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+{{- else }}
+---
+# Outside the mesh: the platform scraper (monitoring) reads metrics ports directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-monitoring-scrape
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        {{- include "np.ports" $root.Values.metricsPorts | nindent 8 }}
+{{- end }}
+{{- if eq $ns $root.Values.otlp.namespace }}
+---
+# The collector is outside the mesh. OTLP comes from tenant pods (Kyverno sets their exporter), Istio
+# gateways and waypoints, and host-network OBI on the nodes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-otlp
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              platform.gke.io/tier: apps
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.ingressNamespace }}
+        {{- range $root.Values.nodeCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        {{- include "np.ports" $root.Values.otlp.ports | nindent 8 }}
+{{- end }}
+{{- if eq $ns $root.Values.tenantMetrics.namespace }}
+---
+# The tenant scraper is in the mesh, VictoriaMetrics is not: it writes in plaintext on the vmsingle port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-tenant-metrics
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.tenantMetrics.from }}
+      ports:
+        {{- include "np.ports" $root.Values.tenantMetrics.ports | nindent 8 }}
+{{- end }}
+{{- $uiPorts := list }}
+{{- range $root.Values.uiBackends }}
+{{- if eq .namespace $ns }}{{ $uiPorts = append $uiPorts .port }}{{ end }}
+{{- end }}
+{{- if $uiPorts }}
+---
+# Platform UIs behind IAP: they are outside the mesh, so the Istio ingress gateway connects to the pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-gateway
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $root.Values.ingressNamespace }}
+      ports:
+        {{- include "np.ports" ($uiPorts | uniq) | nindent 8 }}
+{{- end }}
+{{- if eq $ns "istio-system" }}
+---
+# istiod: xDS and certificates for ztunnel, waypoints and gateways in every namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-istiod
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels:
+      app: istiod
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        {{- include "np.ports" $root.Values.istiodPorts | nindent 8 }}
+{{- end }}
+{{- if eq $ns "istio-ingress" }}
+---
+# Global external ALB (container-native load balancing): proxies and health checks reach pods directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-google-front-ends
+  namespace: {{ $ns }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- range $root.Values.googleFrontEndCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        {{- include "np.ports" $root.Values.ingressGatewayPorts | nindent 8 }}
+{{- end }}
+{{- end }}

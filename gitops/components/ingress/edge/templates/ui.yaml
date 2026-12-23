@@ -1,0 +1,130 @@
+{{- if .Values.ui.iap }}
+{{- $hosts := include "edge.uiHosts" . | fromJsonArray }}
+{{- if $hosts }}
+# Platform UIs behind Identity-Aware Proxy. A second Service over the same gateway pods gets its own
+# backend service on the load balancer, with IAP. It alone targets the gateway's UI listener port, so
+# the other backend service cannot reach a UI, even with a UI hostname.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.ui.serviceName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- toYaml .Values.gatewaySelector | nindent 4 }}
+  ports:
+    - name: status-port
+      port: 15021
+      targetPort: 15021
+      protocol: TCP
+    - name: {{ ternary "https" "http2" .Values.backendTls.enabled }}
+      port: {{ include "edge.uiPort" . }}
+      targetPort: {{ include "edge.uiPort" . }}
+      protocol: TCP
+      appProtocol: {{ ternary "HTTPS" "HTTP" .Values.backendTls.enabled }}
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: {{ .Values.ui.serviceName }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  default:
+    {{- with .Values.cloudArmorPolicyName }}
+    securityPolicy: {{ . }}
+    {{- end }}
+    timeoutSec: 60
+    logging:
+      enabled: true
+      sampleRate: {{ .Values.logSampleRate }}
+    iap:
+      enabled: true
+      {{- if .Values.ui.oauthClientId }}
+      clientID: {{ .Values.ui.oauthClientId | quote }}
+      oauth2ClientSecret:
+        name: iap-oauth-client
+      {{- end }}
+  targetRef:
+    group: ""
+    kind: Service
+    name: {{ .Values.ui.serviceName }}
+---
+# The most specific hostname wins, so these hosts bypass edge-to-mesh and get IAP.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ui
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: https
+  hostnames:
+    {{- range $hosts }}
+    - {{ .host | quote }}
+    {{- end }}
+  rules:
+    - backendRefs:
+        - name: {{ .Values.ui.serviceName }}
+          port: {{ include "edge.uiPort" . }}
+{{- range $hosts }}
+---
+# Platform UI, outside the mesh: the Istio ingress gateway connects to {{ .service }} directly
+# ({{ ternary "re-encrypting to its own TLS" "plaintext, which NetworkPolicy limits to the gateway" (default false .tls) }}).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ui-{{ .service }}
+  namespace: {{ .namespace }}
+spec:
+  parentRefs:
+    - name: ingress
+      namespace: {{ $.Release.Namespace }}
+      sectionName: ui
+  hostnames:
+    - {{ .host | quote }}
+  rules:
+    - backendRefs:
+        - name: {{ .service }}
+          port: {{ .port }}
+{{- if .tls }}
+---
+# {{ .service }} serves a self-signed certificate: the hop is encrypted but the certificate is not
+# verified. NetworkPolicy lets only the gateway reach the pod.
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: ui-{{ .service }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  host: {{ .service }}.{{ .namespace }}.svc.cluster.local
+  exportTo: ["."]
+  trafficPolicy:
+    tls:
+      mode: SIMPLE
+      insecureSkipVerify: true
+      sni: {{ .service }}.{{ .namespace }}.svc.cluster.local
+{{- end }}
+{{- end }}
+{{- if .Values.ui.oauthClientId }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: iap-oauth-client
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ .Values.clusterSecretStore }}
+  target:
+    name: iap-oauth-client
+  data:
+    - secretKey: key
+      remoteRef:
+        key: {{ required "ui.oauthClientSecret is required with a custom OAuth client" .Values.ui.oauthClientSecret }}
+{{- end }}
+{{- end }}
+{{- end }}
