@@ -120,6 +120,26 @@ spec:
   endpoints:
     - port: metrics
 {{- end }}
+{{- if .Values.certManager }}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMServiceScrape
+metadata:
+  name: cert-manager
+  namespace: cert-manager
+  {{- include "scrapes.meta" . | nindent 2 }}
+spec:
+  sampleLimit: {{ $limit }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: cert-manager
+  # honorLabels: the namespace of a certificate metric is the certificate's, not the controller's.
+  endpoints:
+    - port: http-metrics # controller, cainjector
+      honorLabels: true
+    - port: metrics # webhook
+      honorLabels: true
+{{- end }}
 {{- if .Values.otelCollector }}
 ---
 apiVersion: operator.victoriametrics.com/v1beta1

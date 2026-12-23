@@ -120,6 +120,7 @@ else and stays outside the mesh, so platform metrics and alerts survive a broken
     "argocd" .Values.components.argocd.enabled
     "kyverno" .Values.components.kyverno.enabled
     "externalSecrets" .Values.components.externalSecrets.enabled
+    "certManager" .Values.components.certManager.enabled
     "otelCollector" .Values.components.otelCollector.enabled
     "sampleLimit" $o.metrics.sampleLimit
     "tenantAgent" (dict "namespace" .Values.tenantScraper.namespace "spec" $tenantAgent))
@@ -147,6 +148,7 @@ else and stays outside the mesh, so platform metrics and alerts survive a broken
     "otelCollector" .Values.components.otelCollector.enabled
     "ingress" .Values.components.ingress.enabled
     "externalSecrets" .Values.components.externalSecrets.enabled
+    "certManager" .Values.components.certManager.enabled
     "istioSupportedKubernetes" .Values.istioSupportedKubernetes)
 )) }}
 {{- end }}

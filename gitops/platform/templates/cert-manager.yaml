@@ -1,0 +1,11 @@
+{{- if .Values.components.certManager.enabled -}}
+{{- /* cert-manager (wave -1). It issues certificates to applications; the platform itself uses none of them. */ -}}
+{{ include "platform.application" (dict "root" $ "app" (dict
+  "name" "cert-manager"
+  "namespace" "cert-manager"
+  "wave" -1
+  "chart" .Values.charts.certManager
+  "valueFiles" (list "gitops/components/cert-manager/values.yaml")
+  "values" (dict "imageRegistry" (include "platform.registry" (list $ "quay-io")))
+)) }}
+{{- end }}

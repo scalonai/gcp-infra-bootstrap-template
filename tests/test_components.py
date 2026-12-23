@@ -350,6 +350,22 @@ def test_scrapes_follow_toggles():
     assert not {"ztunnel", "obi"} & names
 
 
+def test_cert_manager_is_scraped_and_alerted_on_only_while_it_runs():
+    scrape = find(render_child("scrapes"), "VMServiceScrape", "cert-manager", "cert-manager")
+    # The certificate metrics carry the certificate's own namespace, which the target's must not replace.
+    assert scrape["spec"]["endpoints"] and all(e["honorLabels"] for e in scrape["spec"]["endpoints"])
+    alerts = {"CertificateNotReady", "CertificateRenewalOverdue"}
+    assert alerts <= platform_alerts()
+    off = {"components": {"certManager": {"enabled": False}}}
+    assert "cert-manager" not in {m["metadata"]["name"] for m in render_child("scrapes", off)}
+    assert not alerts & platform_alerts(off)
+
+
+def platform_alerts(overrides: dict | None = None) -> set[str]:
+    rule = find(render_child("alerts", overrides), "VMRule", "platform")
+    return {r["alert"] for g in rule["spec"]["groups"] for r in g["rules"]}
+
+
 def test_obi_dashboard_is_valid_grafana_json():
     manifests = render_child("dashboards")
     config_map = find(manifests, "ConfigMap", "dashboard-obi-red", "monitoring")
@@ -366,6 +382,12 @@ def test_istio_dashboards_have_pinned_revisions():
     assert all(d["revision"] > 1 for d in dashboards.values())
     no_ztunnel = values_object(apps_by_name(render_platform({"observability": {"apiMetrics": {"ztunnel": {"enabled": False}}}}))["metrics"])
     assert "istio-ztunnel" not in no_ztunnel["grafana"]["dashboards"]["istio"]
+
+
+def test_argocd_builds_kustomizations_that_use_helm_charts():
+    """Applications outside this repository patch upstream charts through Kustomize's helmCharts."""
+    values = yaml.safe_load((REPO_ROOT / "gitops/components/argocd/values.yaml").read_text())
+    assert values["configs"]["cm"]["kustomize.buildOptions"] == "--enable-helm"
 
 
 def test_component_values_files_parse():

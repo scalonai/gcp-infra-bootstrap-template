@@ -214,6 +214,22 @@ def test_vm_operator_prefixes_operator_managed_images():
     assert env["VM_CONTAINERREGISTRY"] == f"{registry}/docker-io"
 
 
+def test_cert_manager_keeps_its_crds_and_stays_in_its_namespace():
+    _, apps = rendered("prod")
+    docs = apps["cert-manager"]
+    crds = [d for d in docs if d["kind"] == "CustomResourceDefinition"]
+    assert {"certificates.cert-manager.io", "issuers.cert-manager.io"} <= {d["metadata"]["name"] for d in crds}
+    for crd in crds:  # deleting one deletes every certificate in the cluster
+        assert crd["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep", crd["metadata"]["name"]
+    # The chart's default keeps leader election in kube-system.
+    assert {d["metadata"]["namespace"] for d in docs if "namespace" in d["metadata"]} == {"cert-manager"}
+    # The image of the pods it starts for ACME HTTP-01 challenges is an argument, not a container image.
+    controller = next(d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "cert-manager")
+    args = controller["spec"]["template"]["spec"]["containers"][0]["args"]
+    solver = next(a for a in args if a.startswith("--acme-http01-solver-image="))
+    assert solver.split("=", 1)[1].startswith(render.load_matrix()[0]["registry"]["url"] + "/quay-io/")
+
+
 def test_otel_collector_config_is_the_platform_pipeline():
     _, apps = rendered("prod")
     config_map = next(d for d in apps["otel-collector"] if d["kind"] == "ConfigMap")

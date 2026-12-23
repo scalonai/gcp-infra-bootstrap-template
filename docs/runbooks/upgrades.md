@@ -82,6 +82,7 @@ The operator and stack charts are 0.x, so treat every bump as potentially breaki
   have not changed, and run the policies in `audit` mode for a release before `enforce`.
 - External Secrets: check the `external-secrets.io` API versions used by the platform charts
   (`ClusterSecretStore`, `ExternalSecret` v1).
+- cert-manager: go up one minor version at a time, and read the upgrade notes of each. The chart upgrades the CRDs.
 - Other charts: read the changelog. A green CI render is the main gate.
 
 ## Terraform providers and modules

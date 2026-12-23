@@ -95,6 +95,7 @@ components:
   networkPolicies: { enabled: true }
   kyverno: { enabled: true } # Kyverno + policies
   externalSecrets: { enabled: true } # ESO + platform ExternalSecrets
+  certManager: { enabled: true } # for applications: the platform uses no certificate from it
   metrics: { enabled: true } # VictoriaMetrics operator + stack, scrapes, dashboards, alert rules
   otelCollector: { enabled: true }
   apps: { enabled: true } # ApplicationSet for team workloads
@@ -126,6 +127,7 @@ namespaces:
   istio-ingress: { psa: baseline }
   kyverno: { psa: restricted }
   external-secrets: { psa: restricted }
+  cert-manager: { psa: restricted }
   vm-operator: { psa: restricted }
   monitoring: { psa: restricted }
   # The scraper for tenant workloads (tenantScraper): tenant pods accept only mTLS, so it must be in the mesh.
@@ -144,7 +146,7 @@ network:
   # nodeCidrs and controlPlaneCidr differ per cluster: each cluster's values-<key>.yaml has them.
   # Container ports the platform scraper (monitoring, outside the mesh) may reach in other platform
   # namespaces. tests/test_upstream.py fails if a scrape target's port is missing here.
-  metricsPorts: [8000, 8080, 8082, 8083, 8084, 8443, 8888, 9090, 9100, 15014, 15020]
+  metricsPorts: [8000, 8080, 8082, 8083, 8084, 8443, 8888, 9090, 9100, 9402, 15014, 15020]
   # The collector's OTLP ports (gRPC, HTTP).
   otlpPorts: [4317, 4318]
 
@@ -206,6 +208,10 @@ charts:
     repoURL: https://charts.external-secrets.io
     chart: external-secrets
     version: 3.0.0
+  certManager:
+    repoURL: https://charts.jetstack.io
+    chart: cert-manager
+    version: v1.22.0
   vmOperator:
     repoURL: https://victoriametrics.github.io/helm-charts
     chart: victoria-metrics-operator

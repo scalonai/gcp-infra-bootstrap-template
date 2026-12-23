@@ -26,6 +26,7 @@ DESIGN_PINS = {
     "istioGateway": ("gateway", "1.32.2"),
     "kyverno": ("kyverno", "3.10.0"),
     "externalSecrets": ("external-secrets", "3.0.0"),
+    "certManager": ("cert-manager", "v1.22.0"),
     "vmOperator": ("victoria-metrics-operator", "0.69.0"),
     "vmStack": ("victoria-metrics-k8s-stack", "0.100.2"),
     "otelCollector": ("opentelemetry-collector", "0.185.0"),
@@ -42,6 +43,7 @@ WAVE_ORDER = [
     ("istio-base", "istiod"),
     ("istiod", "mesh-config"),
     ("external-secrets", "platform-secrets"),
+    ("namespaces", "cert-manager"),
     ("platform-secrets", "edge"),
     ("kyverno", "kyverno-policies"),
     ("vm-operator", "metrics"),
@@ -150,6 +152,7 @@ def test_istio_cni_skips_every_namespace_outside_the_mesh(prod_apps):
         ("otelCollector", {"otel-collector"}),
         ("networkPolicies", {"network-policies"}),
         ("argocd", {"argocd"}),
+        ("certManager", {"cert-manager"}),
     ],
 )
 def test_switching_a_component_off_removes_its_applications(component, apps):

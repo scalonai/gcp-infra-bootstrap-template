@@ -27,6 +27,10 @@ configs:
     reposerver.enable.git.submodule: false
   cm:
     exec.enabled: false
+    # Let Kustomize render Helm charts (helmCharts), which is how applications patch an upstream chart. An
+    # AppProject's sourceRepos does not cover the charts a kustomization names: what the project may deploy,
+    # and where, still applies to what they render.
+    kustomize.buildOptions: --enable-helm
     statusbadge.enabled: false
     # No SSO is configured by this repository (dex is off). The admin account is the break-glass login;
     # its password is in the argocd-initial-admin-secret Secret. Disable it once SSO is in place.

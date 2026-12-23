@@ -1,0 +1,33 @@
+# cert-manager 1.22 (chart cert-manager). Images are rewritten to the quay.io remote repository by
+# gitops/platform/templates/cert-manager.yaml.
+# No issuers here: applications bring their own Issuers and Certificates, such as those of their webhooks.
+crds:
+  enabled: true
+  keep: true # deleting them would delete every Certificate and Issuer in the cluster
+global:
+  leaderElection:
+    namespace: cert-manager # the chart's default is kube-system, which GKE manages
+# One controller: while it restarts, renewals wait and issued certificates keep working.
+replicaCount: 1
+resources:
+  requests: { cpu: 25m, memory: 64Mi }
+  limits: { memory: 256Mi }
+prometheus:
+  enabled: true
+  servicemonitor:
+    enabled: false # scraped by a VMServiceScrape (observability/metrics/scrapes) instead
+# Two webhooks: without one, the API server refuses every change to a Certificate or an Issuer.
+webhook:
+  replicaCount: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
+cainjector:
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+startupapicheck:
+  enabled: false # a Helm install hook, which Argo CD would run on every sync

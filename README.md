@@ -183,7 +183,8 @@ actions. Fabric updates open only on approval.
 | Kyverno policies | Kyverno 1.20 | CEL `ValidatingPolicy`/`MutatingPolicy` | `ClusterPolicy` is deprecated in 1.20 ([ADR 0002](docs/adr/0002-kyverno-cel-policy-types.md)) |
 | Istio charts | — | `https://blob.istio.io/istio-release/charts` | The former GCS chart URL is retired |
 | istio-cni on GKE | `platform=gke` | Also sets `cni.cniBinDir: /home/kubernetes/bin` explicitly | The chart's legacy-values mapping resets a top-level `cniBinDir` |
-| Edge TLS (LB → gateway) | HTTPS | Terraform-generated certificate → Secret Manager → External Secrets | No cert-manager (D17) ([ADR 0004](docs/adr/0004-edge-backend-tls-from-terraform.md)) |
+| Edge TLS (LB → gateway) | HTTPS | Terraform-generated certificate → Secret Manager → External Secrets | The edge needs no cert-manager ([ADR 0004](docs/adr/0004-edge-backend-tls-from-terraform.md)) |
+| cert-manager (D17) | Excluded | Installed, with `components.certManager` to turn it off; Argo CD builds Kustomize with `--enable-helm` | Applications deployed from other repositories need both ([ADR 0010](docs/adr/0010-cert-manager-for-applications.md)) |
 | VictoriaMetrics | One chart | Operator in `vm-operator`, stack in `monitoring`, a second vmagent for tenant workloads in `monitoring-mesh` | Tenant pods accept only mTLS; everything else stays outside the mesh ([ADR 0008](docs/adr/0008-platform-outside-the-mesh.md)) |
 | Retain for PVCs (§7.4) | PVCs use Retain | `premium-rwo-retain` StorageClass; VMSingle keeps its PVC on delete | Disks outlive PVCs; re-enabling metrics reuses the PVC |
 | `default` namespace | — | Enrolled in the mesh as an application namespace (`tier: apps`) | Nothing should run unmeshed by accident |
