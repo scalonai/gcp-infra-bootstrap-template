@@ -1,5 +1,5 @@
 {{- $groups := list -}}
-{{- range $flag, $file := dict "istio" "files/istio.yaml" "ingress" "files/ingress.yaml" "argocd" "files/argocd.yaml" "otelCollector" "files/otel-collector.yaml" "externalSecrets" "files/external-secrets.yaml" -}}
+{{- range $flag, $file := dict "istio" "files/istio.yaml" "ingress" "files/ingress.yaml" "argocd" "files/argocd.yaml" "otelCollector" "files/otel-collector.yaml" "externalSecrets" "files/external-secrets.yaml" "certManager" "files/cert-manager.yaml" -}}
 {{- if index $.Values $flag -}}
 {{- $groups = append $groups ($.Files.Get $file | fromYaml) -}}
 {{- end -}}

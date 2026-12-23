@@ -36,6 +36,8 @@ Argo CD then deletes everything the component deployed.
   (`reclaimPolicy: Retain`), so deleting the PVC leaves a `Released` PersistentVolume.
   - To reuse that volume, remove its `spec.claimRef` and create a PVC with `spec.volumeName`.
   - To free it, delete the PV, then the disk: `gcloud compute disks delete`.
+- **cert-manager's certificates survive.** Its CRDs are marked to be kept, so turning `components.certManager` off
+  leaves every Certificate, Issuer and issued Secret. Nothing renews them until it is on again.
 - **CRDs go with their component**, and so does every custom resource of those kinds, in any namespace.
   For example, disabling Kyverno removes all policies, and disabling the mesh removes every Istio resource,
   including teams' waypoints. Re-enabling recreates what Git declares.

@@ -7,6 +7,7 @@ waypoints: []          # namespaces with a waypoint (L7 metrics)
 argocd: true
 kyverno: true
 externalSecrets: true
+certManager: true
 otelCollector: true
 sampleLimit: 20000
 # The scraper for tenant workloads. The platform chart sets its namespace, namespace selectors, scrape

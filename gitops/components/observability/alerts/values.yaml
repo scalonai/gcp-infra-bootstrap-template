@@ -4,6 +4,7 @@ argocd: true
 otelCollector: true
 ingress: true
 externalSecrets: true
+certManager: true
 # Kubernetes minor versions the pinned Istio release supports (Istio support matrix). Bump with Istio.
 istioSupportedKubernetes:
   min: "1.33"

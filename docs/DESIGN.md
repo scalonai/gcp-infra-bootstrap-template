@@ -57,7 +57,7 @@ The repository is organized as four layers, applied in order. Each layer has its
 | D14 | Visualization and alerting | **Grafana** (bundled), vmalert + Alertmanager, **Kiali optional** | Bundled in the metrics chart | — |
 | D15 | Backup | **Backup for GKE**, scoped to stateful namespaces (monitoring) | The operator's built-in VictoriaMetrics backup (vmbackupmanager) requires an Enterprise license | VolumeSnapshot CronJob (zero-cost alternative, documented) |
 | D16 | Edge DNS | **Terraform-managed Cloud DNS records** for one static IP (apex + wildcard) | No in-cluster controller needed | external-dns (0.x; unnecessary here) |
-| D17 | Excluded | **cert-manager, OTel Operator, external-dns** are not installed | Not required by this design, which removes three components (two of them 0.x). Each can be added behind a toggle. | — |
+| D17 | Excluded | **cert-manager, OTel Operator, external-dns** are not installed | Not required by this design, which removes three components (two of them 0.x). Each can be added behind a toggle: cert-manager since was, for applications ([ADR 0010](adr/0010-cert-manager-for-applications.md)). | — |
 
 -----
 ## 3\. Architecture
@@ -137,6 +137,7 @@ The one platform exception is **monitoring-mesh**: tenant pods accept only mTLS,
 | istio-ingress | Istio ingress gateway | outside | baseline | The gateway is itself a mesh proxy (HBONE to tenants) and receives from the Google LB |
 | kyverno | Kyverno | outside | restricted | Admission webhooks: keep ztunnel off the API write path |
 | external-secrets | ESO | outside | restricted | Webhook |
+| cert-manager | cert-manager | outside | restricted | Webhook |
 | vm-operator | VictoriaMetrics operator | outside | restricted | Webhook |
 | monitoring | VMSingle, platform vmagent, vmalert, Alertmanager, Grafana, kube-state-metrics, Kiali (opt.) | outside | restricted | Metrics and alerts must survive a mesh incident |
 | monitoring-mesh | vmagent for tenant workloads | **in the mesh** (platform exception) | restricted | Tenant pods accept only mTLS |
@@ -266,7 +267,7 @@ Each component is one template rendering an Argo CD Application, wrapped in {{- 
 | :- | :- |
 | **Wave** | **Components** |
 | −2 | Namespaces (PSA and ambient labels from §3.3) |
-| −1 | Argo CD (self), Istio base, External Secrets, VictoriaMetrics operator |
+| −1 | Argo CD (self), Istio base, External Secrets, cert-manager, VictoriaMetrics operator |
 | 0 | istiod, istio-cni, ztunnel, Kyverno |
 | 1 | Kyverno policies, platform ExternalSecrets, metrics stack, OTel Collector, OBI |
 | 2 | Istio ingress gateway, edge (GKE Gateway, HTTPRoutes, policies), mesh config (PeerAuthentication, Telemetry), baseline NetworkPolicies |
@@ -481,6 +482,7 @@ Versions are the latest stable upstream tags on **2026-12-20**. Pin exact patche
 | GitOps | Argo CD | 3.6.7 | argo-cd chart 10.20.12 | no |  |
 | Policy | Kyverno | 1.20.0 | Helm | no |  |
 | Secrets | External Secrets | 3.0.0 | Helm | no |  |
+| Certificates | cert-manager | 1.22.0 | Helm | no | For applications only |
 | Metrics | VictoriaMetrics | 1.158.0 | victoria-metrics-k8s-stack **0.100.2** | chart |  |
 | Metrics | VictoriaMetrics operator | **0.76.0** (latest tag) | operator chart 0.69.x via the stack | **yes** | Runtime dependency; see below |
 | Metrics | kube-state-metrics | 2.21.0 | chart 9.1.x | no |  |

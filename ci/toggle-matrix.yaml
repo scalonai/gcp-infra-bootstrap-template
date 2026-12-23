@@ -48,7 +48,7 @@ combinations:
         iap: { oauthClientId: 1234567890-abc.apps.googleusercontent.com }
 
   - name: minimal
-    description: Lowest cost - no traces, no OBI, no alerting, permissive mesh default.
+    description: Lowest cost - no traces, no OBI, no alerting, no cert-manager, permissive mesh default.
     env: prod
     values:
       mesh:
@@ -64,6 +64,7 @@ combinations:
         heartbeat: { enabled: false }
       components:
         apps: { enabled: false }
+        certManager: { enabled: false }
 
   - name: pagerduty-no-heartbeat
     description: PagerDuty receiver without the dead man's switch; sampled tracing with a collector cut.

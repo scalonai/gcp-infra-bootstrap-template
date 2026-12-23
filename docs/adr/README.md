@@ -15,3 +15,4 @@ changes or a new one is made. Copy the structure of an existing record: context,
 | [0007](0007-terraform-and-opentofu.md) | CI tests modules with Terraform and OpenTofu; plans and applies use Terraform | Accepted |
 | [0008](0008-platform-outside-the-mesh.md) | Platform components stay outside the mesh; tenants are always in it | Accepted |
 | [0009](0009-clusters-in-one-organization.md) | Several clusters in one organization, and a teardown back to an empty one | Accepted |
+| [0010](0010-cert-manager-for-applications.md) | cert-manager and Kustomize's Helm support are there for applications; the platform uses neither | Accepted |

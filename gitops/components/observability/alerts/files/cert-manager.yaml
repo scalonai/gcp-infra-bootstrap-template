@@ -1,0 +1,17 @@
+name: platform.certificates
+rules:
+  - alert: CertificateNotReady
+    expr: max by (namespace, name) (certmanager_certificate_ready_status{condition="False"}) == 1
+    for: 15m
+    labels: { severity: warning }
+    annotations:
+      summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is not ready"
+      description: cert-manager cannot issue it. Read the events of the Certificate and of its CertificateRequest.
+  - alert: CertificateRenewalOverdue
+    # 0 means that no renewal is planned yet, because the certificate was never issued.
+    expr: time() - (max by (namespace, name) (certmanager_certificate_renewal_timestamp_seconds) > 0) > 3600
+    for: 15m
+    labels: { severity: warning }
+    annotations:
+      summary: "Certificate {{ $labels.namespace }}/{{ $labels.name }} is past its renewal time"
+      description: It still works until it expires. Check the cert-manager controller and the certificate's issuer.
